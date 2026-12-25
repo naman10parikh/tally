@@ -9,7 +9,7 @@
  * No `any`, named exports only. < 400 lines.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
 import chalk from "chalk";
 import { z } from "zod";
@@ -73,6 +73,11 @@ export function loadLedger(dir: string, onBroken?: (path: string) => never): z.i
 export function runFlagSweep(opts: FlagSweepOptions): void {
   const run = startRun("flag-sweep");
   const dir = resolve(opts.dir ?? process.cwd());
+  // A wrong --dir has no ledger to read, so a retired key would pass the check (P27).
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+    run.finish("error", "ledger dir missing");
+    fail(opts.json, `directory not found: ${dir}, so no key could be checked`);
+  }
   // A broken ledger hides its tombstones, so stop instead of sweeping an empty one (P27).
   const ledger = loadLedger(dir, (path) => {
     run.finish("error", "unreadable flag ledger");
@@ -104,7 +109,8 @@ export function runFlagSweep(opts: FlagSweepOptions): void {
       const age = daysSince(f.createdAt);
       const sinceEval = daysSince(f.lastEval);
       const expired = f.expiry ? daysSince(f.expiry) !== null && (daysSince(f.expiry) ?? -1) > 0 : false;
-      const noExpiry = f.type === "temporary" && !f.expiry;
+      // An expiry that is not a date never comes due, so it counts as no expiry.
+      const noExpiry = f.type === "temporary" && daysSince(f.expiry) === null;
       const stale =
         f.type === "temporary" &&
         ((sinceEval !== null && sinceEval > STALE_DAYS) || (age !== null && age > STALE_DAYS));
@@ -118,7 +124,7 @@ export function runFlagSweep(opts: FlagSweepOptions): void {
         // Only TEMPORARY flags are debt; kill-switches/entitlement gates live
         // forever and are NOT zombies (O10 — don't conflate the two).
         zombie: f.type === "temporary" && (stale || expired || noExpiry),
-        reason: noExpiry ? "no expiry (debt by construction)" : expired ? "past expiry" : stale ? `stale >${STALE_DAYS}d` : "",
+        reason: noExpiry ? (f.expiry ? `expiry "${f.expiry}" is not a valid date` : "no expiry (debt by construction)") : expired ? "past expiry" : stale ? `stale >${STALE_DAYS}d` : "",
       };
     })
     .filter((f) => f.zombie || f.type === "temporary");

@@ -90,7 +90,12 @@ export async function runWireFlag(key: string, opts: WireFlagOptions): Promise<v
 
   // A retired key is never reused (O11/P27). The ledger is the one flag-sweep reads.
   run.tool("reuse.check");
-  if (loadLedger(process.cwd()).tombstones.includes(key)) {
+  // A broken ledger hides its tombstones, so stop instead of checking an empty one.
+  const ledger = loadLedger(process.cwd(), (path) => {
+    run.finish("error", "unreadable flag ledger");
+    return fail(opts.json, `"${path}" is not a valid flag ledger, so the key could not be checked and no flag was created. Fix it and run again.`);
+  });
+  if (ledger.tombstones.includes(key)) {
     run.tool("refuse.key-reuse", false);
     run.finish("refused", "flag key reuse");
     refuse(

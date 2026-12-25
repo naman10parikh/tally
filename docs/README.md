@@ -49,7 +49,7 @@ The main flow builds a tracking plan from a codebase: `tally track-plan ./my-app
 5. It joins the properties of the merged events, infers their types, and marks first-touch properties as `$set_once`, so later events never overwrite them.
 6. It writes `registry.json`, `events.ts` and `ci-check-events.mjs` into `.tally-plan/`, or into the `--out` folder.
 7. Each file goes to a temporary path first and is then renamed, so an interrupted run leaves no half-written file.
-8. `ci-check-events.mjs` is a script for your CI. It fails the build when code sends an unregistered or case-variant event.
+8. `ci-check-events.mjs` is a script for your CI. It fails the build when code sends an unregistered, case-variant or type-changed event.
 9. Tally prints the paths and how many variants it merged, or JSON with `--json`. The run record lands in `logs/runs.jsonl` inside the Tally folder.
 
 In CI, [.github/workflows/acceptance.yml](../.github/workflows/acceptance.yml) runs this flow on [eval/fixtures/sample-app/](../eval/fixtures/sample-app/) and plants a variant to prove the check fails.

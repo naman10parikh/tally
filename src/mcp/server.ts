@@ -90,6 +90,12 @@ export async function startHttp(port: number): Promise<void> {
   const { createServer } = await import("node:http");
 
   const http = createServer((req, res) => {
+    // Only a local Host is served: a web page can point its own domain at 127.0.0.1 (DNS rebinding).
+    const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+    if (host !== "127.0.0.1" && host !== "localhost") {
+      res.writeHead(403).end();
+      return;
+    }
     if (req.url === "/mcp") {
       // The SDK refuses to reuse a stateless transport, so each request gets its own.
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });

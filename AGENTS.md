@@ -52,7 +52,7 @@ tally operates PostHog/flagd via MCP/CLI/REST, not a web browser.
 
 | Command | What it does | Brain anchors |
 | --- | --- | --- |
-| `tally track-plan <dir> [--app] [--out] [--json]` | Emit a typed, CI-gated canonical event registry (the dedup ledger) + a CI check that **fails the build** on an unregistered/case-variant event (it does not compare property types) | J1, O1/O2, BTS-1 |
+| `tally track-plan <dir> [--app] [--out] [--json]` | Emit a typed, CI-gated canonical event registry (the dedup ledger) + a CI check that **fails the build** on an unregistered/case-variant/type-mutated event (it compares only literal property values written on the same line as the event name) | J1, O1/O2, BTS-1 |
 | `tally wire-flag <key> [--provider posthog\|flagd] [--target …] [--db-eval] [--pinned-props <json>] [--population <ids>] [--json]` | Wire a flag through OpenFeature using **DB-eval or pinned props (never bare local-eval)** + a blast-radius pre-check. Refuses (exit 3) a retired key, and a key that already has a different definition. Only flagd is built: `--provider posthog` exits 1 and creates nothing. Read "Known gaps in the wall" below first | J4, O7/O15, BTS-12, P1/P2 |
 | `tally capture-event <name> [--props <json>] [--sink local\|posthog] [--json]` | Fire a registry-conformant typed event with **PII masked at the edge** + two-call `identify()` (`$set_once` acquisition). Refuses (exit 3) an event that is not in the registry it finds. Only the local sink is built: `--sink posthog` exits 1 and stores nothing | J2/J3, O3/O4, BTS-2/3, P8 |
 | `tally check-experiment <file\|inline-json> [--json]` | **SRM-first → peeking-guard → pre-registration → multiple-comparison → CUPED/means/retention checks.** Refuses (exit 3) on an SRM mismatch, a peeked winner, or a winner with no `observed` counts (the differentiator). The other checks only add `warnings` and exit 0, so read `warnings` and `peekingSafe` before you call a result valid | J5, O5/O6, BTS-4/5/16/17, P13–P17 |
@@ -105,7 +105,7 @@ this) or `node dist/mcp/server.js` from a built clone. The PostHog MCP needs a k
 The code does not yet enforce these. Check them yourself, and delete a line here when its fix lands.
 
 - `wire-flag` finds retired keys only in `tally-flags.json` or `.tally-plan/flags.json` in the folder it runs in.
-  With no readable ledger there the check passes, which proves nothing. For a ledger in another folder, run
+  A broken ledger there stops it with exit 1. With no ledger there the check passes, which proves nothing. For a ledger in another folder, run
   `tally flag-sweep --dir <dir> --reuse <key>` first. `wire-flag` never adds keys to that ledger.
 - `wire-flag` refuses a target only when its name contains `distinct_id`, `person`, `user` or `prop`. For
   another person property, such as `plan` or `email`, without `--db-eval` it returns `evalPath: "static"` and

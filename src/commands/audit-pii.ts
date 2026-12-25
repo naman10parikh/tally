@@ -65,6 +65,11 @@ export function runAuditPii(dir: string, opts: AuditPiiOptions): void {
     run.finish("error", "dir missing");
     fail(opts.json, `directory not found: ${dir}`);
   }
+  // A file would scan nothing and still come back clean.
+  if (!statSync(target).isDirectory()) {
+    run.finish("error", "not a directory");
+    fail(opts.json, `not a directory: ${dir}`);
+  }
 
   const findings: PiiFinding[] = [];
   const files = walk(target);
@@ -112,8 +117,10 @@ export function runAuditPii(dir: string, opts: AuditPiiOptions): void {
       if (/maskAllTextInputs|ph-no-capture.*native|react-native/i.test(line)) platforms.rn = true;
 
       // (3 · url) a literal URL with a query string that includes a PII param.
-      const urlMatch = line.match(/https?:\/\/[^\s"'`]+\?[^\s"'`]+/);
-      if (urlMatch && /[?&](email|token|ssn|phone|card|password)=/i.test(urlMatch[0])) {
+      const urlMatch = [...line.matchAll(/https?:\/\/[^\s"'`]+\?[^\s"'`]+/g)].find((url) =>
+        [...url[0].matchAll(/[?&]([^=&#]+)=/g)].some((param) => isPiiKey(param[1])),
+      );
+      if (urlMatch) {
         const scrubbed = scrubUrl(urlMatch[0]);
         if (scrubbed !== urlMatch[0]) {
           findings.push({
@@ -127,21 +134,26 @@ export function runAuditPii(dir: string, opts: AuditPiiOptions): void {
         }
       }
 
-      // (1 · autocapture input meta) inputs with PII-named name/id without opt-out.
+    }
+
+    // (1 · autocapture input meta) inputs with PII-named name/id without opt-out.
+    // Match over the whole text: formatters put each attribute on its own line. The `>` of an
+    // arrow function in a JSX handler does not end the tag.
+    for (const tag of text.matchAll(/<input[^>]*(?:(?<==)>[^>]*)*/gi)) {
       // Every name and id counts: a harmless id after name="email" must not hide it.
-      const inputMatch = (line.match(/<input[^>]*/gi) ?? [])
-        .flatMap((tag) => [...tag.matchAll(/\b(?:name|id)\s*=\s*["']([^"']+)["']/gi)])
-        .find((m) => isPiiKey(m[1]));
-      if (inputMatch && !/ph-no-capture/.test(line)) {
-        findings.push({
-          pitfall: "P8",
-          surface: "autocapture-input-meta",
-          severity: "warning",
-          file: rel,
-          line: i + 1,
-          message: `<input> name/id "${inputMatch[1]}" matches a PII pattern and has no ph-no-capture — autocapture leaks the field identity (P8).`,
-        });
-      }
+      const inputMatch = [...tag[0].matchAll(/\b(?:name|id)\s*=\s*["']([^"']+)["']/gi)].find((m) => isPiiKey(m[1]));
+      if (!inputMatch) continue;
+      const start = text.slice(0, tag.index).split("\n").length - 1;
+      const tagLines = lines.slice(start, start + tag[0].split("\n").length);
+      if (/ph-no-capture/.test(tagLines.join("\n"))) continue;
+      findings.push({
+        pitfall: "P8",
+        surface: "autocapture-input-meta",
+        severity: "warning",
+        file: rel,
+        line: start + 1,
+        message: `<input> name/id "${inputMatch[1]}" matches a PII pattern and has no ph-no-capture — autocapture leaks the field identity (P8).`,
+      });
     }
   }
 

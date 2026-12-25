@@ -10,7 +10,7 @@
  * No `any`, named exports only. < 400 lines.
  */
 
-import { mkdirSync, writeFileSync, renameSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import chalk from "chalk";
 import { discoverEvents } from "../registry/discover.js";
@@ -21,6 +21,7 @@ import {
   type PropType,
   canonicalize,
   isCanonicalName,
+  RegistrySchema,
 } from "../registry/registry.js";
 import { isAcquisitionProp } from "../identity/identify.js";
 import { emit, fail } from "./output.js";
@@ -75,6 +76,17 @@ export function buildRegistry(discovered: ReturnType<typeof discoverEvents>): Re
     casing: "snake_case",
     events: [...byCanonical.values()].sort((a, b) => a.name.localeCompare(b.name)),
   };
+}
+
+/** Carry over what people added to the last registry: each event's owner and its typed properties. */
+function keepRegistryEdits(reg: Registry, previous: Registry): void {
+  for (const ev of reg.events) {
+    const old = previous.events.find((e) => e.name === ev.name);
+    if (!old) continue;
+    if (old.owner !== undefined) ev.owner = old.owner;
+    const added = ev.props.filter((p) => !old.props.some((o) => o.name === p.name));
+    ev.props = [...old.props.map((o) => ({ ...ev.props.find((p) => p.name === o.name), ...o })), ...added];
+  }
 }
 
 /** Generate a typed-accessors TS module so call sites can't mistype an event. */
@@ -142,7 +154,7 @@ import { fileURLToPath } from "node:url";
 // --- inlined scanner (faithful minimal port of src/registry/discover.ts) ---
 const CODE_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"]);
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", "coverage"]);
-const EVENT_CALL = /\\b(?:capture|track)\\s*\\(\\s*['"\\\`]([^'"\\\`\\n]+)['"\\\`]/g;
+const EVENT_CALL = /\\b(?:capture|track)\\s*\\(\\s*(?:\\{(?:[^{}]|\\{[^{}]*\\})*?\\bevent['"]?\\s*:\\s*)?['"\\\`]([^'"\\\`\\n]+)['"\\\`]/g;
 
 function walk(dir, out = []) {
   let entries;
@@ -182,10 +194,29 @@ function discoverEvents(dir) {
     EVENT_CALL.lastIndex = 0;
     let m;
     while ((m = EVENT_CALL.exec(text)) !== null) {
-      out.push({ name: m[1], file: file.slice(dir.length + 1), line: text.slice(0, m.index).split("\\n").length });
+      const line = text.slice(0, m.index).split("\\n").length;
+      const nameLine = line + m[0].split("\\n").length - 1;
+      out.push({ name: m[1], file: file.slice(dir.length + 1), line, props: extractInlineProps(text.split("\\n")[nameLine - 1]) });
     }
   }
   return out;
+}
+
+// Same one-line literal scan the registry was built with, so a clean tree stays clean.
+function extractInlineProps(line) {
+  const objMatch = line.match(/\\{[^{}]*\\}/);
+  if (!objMatch) return {};
+  const props = {};
+  const kv = /['"]?([A-Za-z0-9_]+)['"]?\\s*:\\s*(['"][^'"]*['"]|true|false|-?\\d+(?:\\.\\d+)?)/g;
+  for (const [, key, raw] of objMatch[0].matchAll(kv)) {
+    props[key] = raw === "true" ? true : raw === "false" ? false : /^-?\\d/.test(raw) ? Number(raw) : raw.slice(1, -1);
+  }
+  return props;
+}
+
+function typeMatches(type, value) {
+  if (type === "timestamp") return typeof value === "number" || !Number.isNaN(Date.parse(value));
+  return typeof value === type;
 }
 
 // --- inlined validator (faithful port of canonicalize + validateEvents) ---
@@ -199,6 +230,10 @@ function canonicalize(name) {
     .replace(/_+/g, "_")
     .replace(/^_+|_+$/g, "");
 }
+
+// PostHog fixes the spelling of its own events, so the exact vendor name is not a variant.
+// Any other spelling ("$Pageview", "Pageview") still fails.
+const VENDOR_EVENTS = new Set(["$pageview", "$pageleave", "$screen", "$set", "$identify", "$groupidentify", "$create_alias", "$exception", "$feature_flag_called"]);
 
 function validateEvents(reg, discovered) {
   const byCanonical = new Map();
@@ -216,9 +251,16 @@ function validateEvents(reg, discovered) {
       violations.push({ kind: "unregistered", event: ev.name, message: \`Event "\${ev.name}" is not in the registry — register it (the second engineer cannot bypass the ledger, O2).\` });
       continue;
     }
-    if (canon.name !== ev.name) {
+    if (canon.name !== ev.name && !VENDOR_EVENTS.has(ev.name)) {
       violations.push({ kind: "case-variant", event: ev.name, canonical: canon.name, message: \`Event "\${ev.name}" is a case/format variant of registered "\${canon.name}" — fix the spelling (casing is a semantic boundary, BTS-1). Do NOT rename the historical stream; alias at query time.\` });
       continue;
+    }
+    // The registry holds canonical property names, so userId is checked against user_id.
+    for (const [pname, pval] of Object.entries(ev.props ?? {})) {
+      const spec = (canon.props ?? []).find((p) => p.name === canonicalize(pname));
+      if (spec && !typeMatches(spec.type, pval)) {
+        violations.push({ kind: "type-mutation", event: ev.name, message: \`Event "\${ev.name}" prop "\${pname}" expected \${spec.type}, got \${typeof pval} (type stability, P12).\` });
+      }
     }
   }
   return violations;
@@ -227,6 +269,11 @@ function validateEvents(reg, discovered) {
 // --- gate ---
 const here = dirname(fileURLToPath(import.meta.url));
 const targetDir = process.argv[2] ? resolve(process.argv[2]) : process.cwd();
+// A wrong path scans nothing, so it must fail the build instead of passing with 0 events.
+if (!existsSync(targetDir) || !statSync(targetDir).isDirectory()) {
+  console.error("Tracking-plan CI gate FAILED: directory not found: " + targetDir);
+  process.exit(1);
+}
 const registry = JSON.parse(readFileSync(resolve(here, ${JSON.stringify(registryRelPath)}), "utf8"));
 
 const discovered = discoverEvents(targetDir);
@@ -254,7 +301,7 @@ function atomicWrite(path: string, content: string): void {
 export function runTrackPlan(dir: string, opts: TrackPlanOptions): void {
   const run = startRun("track-plan");
   const targetDir = resolve(dir);
-  if (!existsSync(targetDir)) {
+  if (!existsSync(targetDir) || !statSync(targetDir).isDirectory()) {
     run.finish("error", "target dir missing");
     fail(opts.json, `directory not found: ${dir}`);
   }
@@ -270,6 +317,15 @@ export function runTrackPlan(dir: string, opts: TrackPlanOptions): void {
   const registryPath = join(outDir, "registry.json");
   const accessorsPath = join(outDir, "events.ts");
   const ciCheckPath = join(outDir, "ci-check-events.mjs");
+
+  if (existsSync(registryPath)) {
+    try {
+      keepRegistryEdits(reg, RegistrySchema.parse(JSON.parse(readFileSync(registryPath, "utf8"))));
+    } catch {
+      run.finish("error", "unreadable registry");
+      fail(opts.json, `"${registryPath}" is not a valid registry, so it was left as it is. Fix it, or pass another --out.`);
+    }
+  }
 
   run.tool("registry.write");
   atomicWrite(registryPath, JSON.stringify(reg, null, 2) + "\n");
