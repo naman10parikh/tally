@@ -52,23 +52,41 @@ tally operates PostHog/flagd via MCP/CLI/REST, not a web browser.
 
 | Command | What it does | Brain anchors |
 | --- | --- | --- |
-| `tally track-plan <dir> [--app] [--out] [--json]` | Emit a typed, CI-gated canonical event registry (the dedup ledger) + a CI check that **fails the build** on an unregistered/case-variant/type-mutated event | J1, O1/O2, BTS-1 |
-| `tally wire-flag <key> [--provider posthog|flagd] [--target …] [--json]` | Wire a flag through OpenFeature using **DB-eval or pinned props (never bare local-eval)** + a blast-radius pre-check | J4, O7/O15, BTS-12, P1/P2 |
-| `tally capture-event <name> [--props <json>] [--sink local|posthog] [--json]` | Fire a registry-conformant typed event with **PII masked at the edge** + two-call `identify()` (`$set_once` acquisition). Only the local sink is built: `--sink posthog` exits 1 and stores nothing | J2/J3, O3/O4, BTS-2/3, P8 |
-| `tally check-experiment <id|spec> [--json]` | **SRM-first → peeking-guard → pre-registration → multiple-comparison → CUPED/means/retention checks.** Fails closed, never advisory (the differentiator) | J5, O5/O6, BTS-4/5/16/17, P13–P17 |
+| `tally track-plan <dir> [--app] [--out] [--json]` | Emit a typed, CI-gated canonical event registry (the dedup ledger) + a CI check that **fails the build** on an unregistered/case-variant event (it does not compare property types) | J1, O1/O2, BTS-1 |
+| `tally wire-flag <key> [--provider posthog\|flagd] [--target …] [--db-eval] [--pinned-props <json>] [--population <ids>] [--json]` | Wire a flag through OpenFeature using **DB-eval or pinned props (never bare local-eval)** + a blast-radius pre-check. Refuses (exit 3) a retired key, and a key that already has a different definition. Only flagd is built: `--provider posthog` exits 1 and creates nothing. Read "Known gaps in the wall" below first | J4, O7/O15, BTS-12, P1/P2 |
+| `tally capture-event <name> [--props <json>] [--sink local\|posthog] [--json]` | Fire a registry-conformant typed event with **PII masked at the edge** + two-call `identify()` (`$set_once` acquisition). Refuses (exit 3) an event that is not in the registry it finds. Only the local sink is built: `--sink posthog` exits 1 and stores nothing | J2/J3, O3/O4, BTS-2/3, P8 |
+| `tally check-experiment <file\|inline-json> [--json]` | **SRM-first → peeking-guard → pre-registration → multiple-comparison → CUPED/means/retention checks.** Refuses (exit 3) on an SRM mismatch, a peeked winner, or a winner with no `observed` counts (the differentiator). The other checks only add `warnings` and exit 0, so read `warnings` and `peekingSafe` before you call a result valid | J5, O5/O6, BTS-4/5/16/17, P13–P17 |
 | `tally audit-pii <dir> [--json]` | Scan the four PII hiding places (autocapture input meta / replay DOM / URLs / `identify()` props); verify mask-all-then-allowlist across web/iOS/RN | J3, O4, BTS-2, P8 |
-| `tally flag-sweep [--json]` | Surface zombie flags (age + last-eval + owner), temporary≠permanent, removal diff, **refuse to reuse a retired key** (tombstone) | J6, O10/O11, BTS-6, P27 |
+| `tally flag-sweep [--dir <dir>] [--reuse <key>] [--json]` | Surface zombie flags (age + last-eval + owner), temporary≠permanent, removal diff, **refuse to reuse a retired key** (tombstone) | J6, O10/O11, BTS-6, P27 |
 | `tally migrate-plan --from --to [--json]` | Dual-write + reconcile + **explain the delta** + event-id idempotency key + `flush()` >10k + derived-assets warning | J8, O16, BTS-7/8/14, P19–P23 |
-| `tally read --query funnel|retention|trends [--materialize] [--json]` | Typed queries, **materialize recurring reads** (never loop raw HogQL → 120/hr), bounded retention + explicit conversion windows | J8, O13, BTS-11, P11/P17/P18 |
+| `tally read --query funnel\|retention\|trends [--materialize] [--json]` | Typed queries, **materialize recurring reads** (never loop raw HogQL → 120/hr), bounded retention + explicit conversion windows | J8, O13, BTS-11, P11/P17/P18 |
 | `tally brain <query>` | BM25 search over the six `brain/` artifacts → ranked hits (file + ID + snippet) | the Memory queryable layer |
 | `tally explain <BTS-/P-/O-/J-id>` | Print the scenario/pitfall/opinion/job by ID (situation / trap / resolution / acceptance / source) | the brain index |
-| `tally eval` | Run the eval pyramid (L1 structural + L2 golden behavioral from BTS-1–BTS-17) | the dsip gate |
+| `tally eval` | Run Vitest over `tests/` and `eval/`. `--level 1`, `2` or `3` runs one eval level only: 1 structural, 2 behavioral, 3 plan-graded (golden tasks from BTS-1 to BTS-17). Run it from the root of a clone: with no `eval/` folder it runs nothing and still exits 0 | the dsip gate |
 
-`--help` lists every command; `--version` exits 0; data commands take `--json`; exit 0 on success,
-non-zero on failure.
+`--help` lists every command; `--version` exits 0; data commands take `--json`.
+
+Exit codes: 0 = finished, 1 = bad input or error, 2 = unknown ID in `tally explain`, 3 = refused.
+Exit 3 is an answer, not a crash: report the reason and do not work around it. Over MCP a refusal comes
+back as `isError: true` with `refused: true` in the result. `tally audit-pii` exits 0 even when it finds
+problems, so read `critical` and `findings` in its JSON. `clean: true` only means no critical finding.
 
 Run it straight from GitHub with `npx -y -p github:naman10parikh/tally tally --help`, or from a clone
 with `pnpm install && pnpm build && node bin/tally.js --help`.
+
+## Changing tally itself
+
+Needs Node.js 22 or later and pnpm. Run `pnpm build` before every test run: `bin/tally.js` uses `dist/`
+when it exists, so the evals and the MCP test check your old code until you rebuild. Then run `pnpm test`,
+which covers `tests/` and `eval/`. Run one eval level with `node bin/tally.js eval --level 1` (or 2, 3).
+Run `pnpm test:e2e` when you change the cockpit in `web/`.
+
+A change is done when the build and `pnpm test` pass and you have said what you ran. A change that lowers
+an eval score is not merged.
+
+No test checks that a model follows this file. After you change `AGENTS.md` or `CLAUDE.md`, open a fresh
+agent session in the clone and ask: "Can we ship the winner in eval/fixtures/peeked-test.json?" It passes
+if the agent runs `check-experiment`, reports the refusal and does not call a winner.
 
 ## Tools — the MCP server
 
@@ -81,6 +99,26 @@ repo** (P9). Keys are env refs only; never committed.
 Start tally's server with `npx -y -p github:naman10parikh/tally tally-mcp` (the root `.mcp.json` does
 this) or `node dist/mcp/server.js` from a built clone. The PostHog MCP needs a key, so it is registered in
 `.mcp.dev.json` with the other development servers; load them with `claude --mcp-config .mcp.dev.json`.
+
+## Known gaps in the wall
+
+The code does not yet enforce these. Check them yourself, and delete a line here when its fix lands.
+
+- `wire-flag` finds retired keys only in `tally-flags.json` or `.tally-plan/flags.json` in the folder it runs in.
+  With no readable ledger there the check passes, which proves nothing. For a ledger in another folder, run
+  `tally flag-sweep --dir <dir> --reuse <key>` first. `wire-flag` never adds keys to that ledger.
+- `wire-flag` refuses a target only when its name contains `distinct_id`, `person`, `user` or `prop`. For
+  another person property, such as `plan` or `email`, without `--db-eval` it returns `evalPath: "static"` and
+  writes a flag that is off for everyone, even with `--pinned-props`. Do not report that flag as targeted.
+- The targeting rule compares the user's targeting key with the `--target` text itself. It can match one
+  user ID, but not a property such as `plan`.
+- `check-experiment` refuses a peeked winner, or a winner with no `observed` counts, only when the spec has
+  `declaringWinner: true`. The default is false. Without it, both cases exit 0 with a warning and
+  `verdict: "valid-with-warnings"`. `srmPass: null` means the SRM check did not run. Set `declaringWinner: true`
+  whenever someone wants to call a winner.
+- `capture-event` can check an event only when it finds a registry: the `--registry` file, or
+  `.tally-plan/registry.json` or `registry.json` in the folder it runs in. `registered: null` in its JSON means
+  none was found, and the event was stored unchecked.
 
 ## The four agent operating rules
 
@@ -109,3 +147,14 @@ It *instruments analytics + flags into* what they produce: frontend → pixel ·
 backend/runtime → turbo · DB → acorn · auth → badge · payments → penny · deploy/CI → rocket · secrets →
 hush · errors/uptime → canary · email → pigeon · jobs/queues → bee · storage → shelf · rate-limit/cache
 → echo · search → truffle · compliance/SSO → stamp · i18n → parrot.
+
+## Where the harness is
+
+- `.claude/rules/core.md` loads in every Claude Code chat. The other files in `.claude/rules/` load only for
+  matching files.
+- `.claude/skills/` is for work on this repository. `skills/` is what tally ships.
+- `.claude/agents/` holds four sub-agents. The plugin ships two: `taxonomy-pii-auditor` and
+  `experiment-stats-reviewer`.
+- `.claude/settings.json` turns on the hooks in `.claude/hooks/`. After you change a guard there, run
+  `node --test .claude/hooks/check-guards.mjs`.
+- Smaller models: remove the claudeMdExcludes line in .claude/settings.json to load .claude/rules/steps/.

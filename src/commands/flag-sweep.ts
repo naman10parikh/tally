@@ -54,7 +54,7 @@ function daysSince(iso: string | undefined): number | null {
 }
 
 /** Load the flag ledger (tally-flags.json), or an empty one. */
-function loadLedger(dir: string): z.infer<typeof LedgerSchema> {
+export function loadLedger(dir: string): z.infer<typeof LedgerSchema> {
   for (const name of ["tally-flags.json", join(".tally-plan", "flags.json")]) {
     const p = resolve(dir, name);
     if (existsSync(p)) {

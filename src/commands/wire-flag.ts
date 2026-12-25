@@ -12,6 +12,7 @@
 
 import { mkdirSync, writeFileSync, readFileSync, existsSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import chalk from "chalk";
 import {
   classifyEvalPath,
@@ -22,6 +23,7 @@ import {
   type EvalPath,
 } from "../flags/openfeature-adapter.js";
 import { parsePropsArg, refuse, emit, fail } from "./output.js";
+import { loadLedger } from "./flag-sweep.js";
 import { startRun } from "../observability/run-logger.js";
 
 /** Options for `tally wire-flag`. */
@@ -41,19 +43,21 @@ export interface WireFlagOptions {
 
 const FLAG_KEY = /^[a-z][a-z0-9_]*$/;
 
-/** Load an existing flagd source, or start a fresh one. */
-function loadFlagdSource(path: string): FlagdSource {
-  if (existsSync(path)) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-      if (parsed && typeof parsed === "object" && "flags" in parsed) {
-        return parsed as FlagdSource;
-      }
-    } catch {
-      // fall through to fresh
+/**
+ * Load an existing flagd source, or start a fresh one when there is no file.
+ * Returns null for a file that is not a flagd source, so it is never overwritten.
+ */
+function loadFlagdSource(path: string): FlagdSource | null {
+  if (!existsSync(path)) return { flags: {} };
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (parsed && typeof parsed === "object" && "flags" in parsed && parsed.flags && typeof parsed.flags === "object") {
+      return parsed as FlagdSource;
     }
+  } catch {
+    // not JSON: fall through to null
   }
-  return { flags: {} };
+  return null;
 }
 
 function atomicWrite(path: string, content: string): void {
@@ -70,6 +74,30 @@ export async function runWireFlag(key: string, opts: WireFlagOptions): Promise<v
   if (!FLAG_KEY.test(key)) {
     run.finish("error", "bad flag key");
     fail(opts.json, `flag key "${key}" must be lower snake_case starting with a letter`);
+  }
+
+  // Only the flagd provider is built. Fail before anything runs, so no other provider is ever
+  // reported as "wired" while nothing was created.
+  if (opts.provider !== "flagd") {
+    run.finish("error", `provider "${opts.provider}" not built`);
+    fail(
+      opts.json,
+      opts.provider === "posthog"
+        ? "the PostHog provider is not built yet, so no flag was created. Use --provider flagd (the default)."
+        : `unknown provider "${String(opts.provider)}". Use --provider flagd (the default).`,
+    );
+  }
+
+  // A retired key is never reused (O11/P27). The ledger is the one flag-sweep reads.
+  run.tool("reuse.check");
+  if (loadLedger(process.cwd()).tombstones.includes(key)) {
+    run.tool("refuse.key-reuse", false);
+    run.finish("refused", "flag key reuse");
+    refuse(
+      opts.json,
+      `flag key "${key}" is tombstoned and must NEVER be reused (P27). Mint a fresh key.`,
+      { key, tombstoned: key, freshKeySuggestion: `${key}_v2` },
+    );
   }
 
   const pinnedProps = parsePropsArg(opts.json, opts.pinnedProps);
@@ -114,14 +142,26 @@ export async function runWireFlag(key: string, opts: WireFlagOptions): Promise<v
     fail(opts.json, `dry-run evaluation failed: ${msg}`);
   }
 
-  // Write the flagd file-backed flag (the $0, no-SaaS-key path). The PostHog
-  // provider path is documented; flagd is the wired default for the merge gate.
+  // Write the flagd file-backed flag (the $0, no-SaaS-key path). An existing flag is never
+  // overwritten: the same definition is a no-op, a different one is refused.
   const outPath = resolve(opts.out ?? join(process.cwd(), "flags", "flags.json"));
   run.tool("flagd.write");
-  if (opts.provider === "flagd") {
-    const source = loadFlagdSource(outPath);
+  const source = loadFlagdSource(outPath);
+  if (!source) {
+    run.finish("error", "unreadable flagd file");
+    fail(opts.json, `"${outPath}" is not a valid flagd file, so it was left as it is. Fix it or pass another --out.`);
+  }
+  if (!Object.hasOwn(source.flags, key)) {
     source.flags[key] = flag;
     atomicWrite(outPath, JSON.stringify(source, null, 2) + "\n");
+  } else if (!isDeepStrictEqual(source.flags[key], flag)) {
+    run.tool("refuse.key-in-use", false);
+    run.finish("refused", "key in use");
+    refuse(
+      opts.json,
+      `flag key "${key}" already exists in ${outPath} with a different definition. Pick a unique key, or change that flag in the file yourself.`,
+      { key, inUse: key, flagFile: outPath },
+    );
   }
 
   run.finish("ok");

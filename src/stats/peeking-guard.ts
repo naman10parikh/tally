@@ -98,8 +98,8 @@ export function peekingGuard(input: PeekingInput): PeekingResult {
     };
   }
 
-  // Fixed-horizon, reached N, declaring a winner → valid.
-  if (declaringWinner && reachedN) {
+  // Fixed-horizon, reached N: reading or declaring a result is valid.
+  if (reachedN) {
     return {
       safe: true,
       winnerAllowed: true,

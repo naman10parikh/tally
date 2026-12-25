@@ -82,7 +82,7 @@ The optional sandbox test in [eval/sandbox/acceptance-e2b.mjs](../eval/sandbox/a
 
 **Does any data leave the machine?**
 The commands make no web requests.
-With `MCP_HTTP=1`, the MCP server listens over HTTP on `PORT`, 8765 by default, on all network interfaces.
+With `MCP_HTTP=1`, the MCP server listens over HTTP on `PORT`, 8765 by default, on 127.0.0.1 only.
 The nightly loop calls `gh api` to check whether one upstream repository was archived.
 The cockpit in [web/server.mjs](../web/server.mjs) listens on 127.0.0.1 only.
 
@@ -101,6 +101,7 @@ Level 3 holds the plan-graded tasks, which do not block CI.
 
 **What does it not do?**
 The `posthog` capture sink is not built yet. `capture-event --sink posthog` says so and exits 1, and it sends and stores nothing.
+The `posthog` flag provider is not built yet either. `wire-flag --provider posthog` exits 1 and creates nothing.
 `read` and `migrate-plan` print queries and plans. They do not connect to an analytics service.
 It does not track LLM token spend or app health.
 The routing loop in [src/dispatch/route.ts](../src/dispatch/route.ts) runs the acceptance steps in order, but only its tests call it today.

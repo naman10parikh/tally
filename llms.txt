@@ -39,8 +39,8 @@ does NOT own these adjacent planes:
 
 - [AGENTS.md](AGENTS.md): how an agent uses tally — the full CLI/MCP tool list, the three-plane boundary,
   the four operating rules, and what tally REFUSES.
-- [CLAUDE.md](CLAUDE.md): the operating creed + default stack + cluster build order (for a coding agent
-  working *inside* this harness).
+- [CLAUDE.md](CLAUDE.md): the voice, the code map, the development MCP servers and the hooks (for Claude Code
+  working *inside* this harness). It imports AGENTS.md.
 - [identity/SOUL.md](identity/SOUL.md): persona — Identity → Personality → Boundaries.
 - [brain/MOC - tally.md](brain/MOC%20-%20tally.md): the brain index (hub for the six expertise artifacts).
 - [README.md](README.md): what it is, the quick start, and the one-step install for every coding agent.
@@ -55,12 +55,14 @@ The CLI source is [src/cli/index.ts](src/cli/index.ts); run it from GitHub with
   that **fails the build** on an unregistered/case-variant/type-mutated event (J1, O1/O2, BTS-1).
 - `tally wire-flag <key> [--provider posthog|flagd] [--target …] [--json]` — wire a flag through
   OpenFeature using **DB-eval or pinned props (never bare local-eval)** + a blast-radius pre-check
+  Refuses a retired key and a key already in use. Only flagd is built: `--provider posthog` exits 1
   (J4, O7/O15, BTS-12, P1/P2).
 - `tally capture-event <name> [--props <json>] [--sink local|posthog] [--json]` — fire a
   registry-conformant typed event with **PII masked at the edge** + two-call `identify()`
-  (`$set_once` acquisition) (J2/J3, O3/O4, BTS-2/3, P8).
-- `tally check-experiment <id|spec> [--json]` — **SRM-first → peeking-guard → pre-registration →
-  multiple-comparison → CUPED/means/retention checks.** Fails closed, never advisory — the differentiator
+  (`$set_once` acquisition). Only the local sink is built: `--sink posthog` exits 1 and stores nothing
+  (J2/J3, O3/O4, BTS-2/3, P8).
+- `tally check-experiment <file|inline-json> [--json]` — **SRM-first → peeking-guard → pre-registration →
+  multiple-comparison → CUPED/means/retention checks.** Refuses (exit 3) on an SRM mismatch or a peeked winner; the other checks only warn — the differentiator
   (J5, O5/O6, BTS-4/5/16/17, P13–P17).
 - `tally audit-pii <dir> [--json]` — scan the four PII hiding places; verify mask-all-then-allowlist
   across web/iOS/RN (J3, O4, BTS-2, P8).

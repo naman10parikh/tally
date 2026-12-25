@@ -22,7 +22,7 @@ export interface FlagdFlag {
   state: "ENABLED" | "DISABLED";
   defaultVariant: string;
   variants: Record<string, boolean>;
-  /** Targeting rule (flagd uses JSONLogic); we emit a simple targetingKey rule. */
+  /** Targeting rule (flagd uses JSONLogic); we emit one rule: targetingKey equals the target text. */
   targeting?: Record<string, unknown>;
 }
 
@@ -58,7 +58,9 @@ export function classifyEvalPath(opts: {
 }
 
 /**
- * Build a flagd file-backed flag. For a `distinct_id`/prop target we emit a
+ * Build a flagd file-backed flag. The rule compares the user's targeting key with
+ * the target text itself, so it can match one user ID. It does not look up a
+ * property such as `plan`. For a `db` or `pinned-props` path we emit a
  * `targetingKey`-based rule (flagd's contextual targeting) — never a bare
  * local-eval that drops the server's person profile.
  */
