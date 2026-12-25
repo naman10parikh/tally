@@ -51,7 +51,7 @@ function loadFlagdSource(path: string): FlagdSource | null {
   if (!existsSync(path)) return { flags: {} };
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (parsed && typeof parsed === "object" && "flags" in parsed && parsed.flags && typeof parsed.flags === "object") {
+    if (parsed && typeof parsed === "object" && "flags" in parsed && parsed.flags && typeof parsed.flags === "object" && !Array.isArray(parsed.flags)) {
       return parsed as FlagdSource;
     }
   } catch {

@@ -139,12 +139,10 @@ export function validateEvents(
   discovered: ReadonlyArray<{ name: string; props?: Record<string, unknown> }>,
 ): RegistryViolation[] {
   const byCanonical = indexRegistry(reg);
-  const byExact = new Map(reg.events.map((e) => [e.name, e]));
   const violations: RegistryViolation[] = [];
 
   for (const ev of discovered) {
     const canonical = canonicalize(ev.name);
-    const exact = byExact.get(ev.name);
     const canon = byCanonical.get(canonical);
 
     if (!canon) {
@@ -158,7 +156,7 @@ export function validateEvents(
 
     // Registered canonically, but the EXACT spelling differs → a case-variant
     // (the BTS-1 disaster: `Song Played` vs `song played`).
-    if (!exact && canon.name !== ev.name) {
+    if (canon.name !== ev.name) {
       violations.push({
         kind: "case-variant",
         event: ev.name,

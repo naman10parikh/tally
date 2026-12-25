@@ -79,7 +79,7 @@ export async function startStdio(): Promise<void> {
 
 /**
  * The documented Streamable-HTTP path (the hosted variant). Minimal on purpose:
- * one stateful transport bound to a fresh server, mounted at POST /mcp. Run with
+ * a fresh stateless transport + server per request, mounted at /mcp. Run with
  * `MCP_HTTP=1 [PORT=8765] node dist/mcp/server.js`. (Dual-mode obligation per
  * HARNESS-OVERRIDES §7 — documented, not the default.)
  */
@@ -89,13 +89,21 @@ export async function startHttp(port: number): Promise<void> {
   );
   const { createServer } = await import("node:http");
 
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  const server = buildTallyMcpServer();
-  await server.connect(transport);
-
   const http = createServer((req, res) => {
     if (req.url === "/mcp") {
-      void transport.handleRequest(req, res);
+      // The SDK refuses to reuse a stateless transport, so each request gets its own.
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      const server = buildTallyMcpServer();
+      res.on("close", () => void server.close());
+      server
+        .connect(transport)
+        .then(() => transport.handleRequest(req, res))
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          process.stderr.write(`tally-mcp: ${msg}\n`);
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
       return;
     }
     res.writeHead(404).end();

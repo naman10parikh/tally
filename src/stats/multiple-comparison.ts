@@ -64,9 +64,16 @@ export function benjaminiHochberg(segments: SegmentResult[], alpha = 0.05): Corr
     if (sorted[i].pValue <= (k / m) * alpha) maxK = k;
   }
   const cutoff = maxK > 0 ? sorted[maxK - 1].pValue : -1;
+  // Step-up: an adjusted p is never above that of a larger raw p, so it agrees with the cutoff.
+  const adjustedByP = new Map<number, number>();
+  let smallest = 1;
+  for (let i = m - 1; i >= 0; i--) {
+    smallest = Math.min(smallest, (sorted[i].pValue * m) / (i + 1));
+    adjustedByP.set(sorted[i].pValue, smallest);
+  }
   const out = segments.map((s) => ({
     ...s,
-    adjusted: round(Math.min(1, (s.pValue * m) / (rank(segments, s.pValue) || 1))),
+    adjusted: round(adjustedByP.get(s.pValue) ?? 1),
     significantAfterCorrection: cutoff >= 0 && s.pValue <= cutoff,
   }));
   return {
@@ -76,10 +83,6 @@ export function benjaminiHochberg(segments: SegmentResult[], alpha = 0.05): Corr
     survivors: out.filter((s) => s.significantAfterCorrection).length,
     rawSignificant: segments.filter((s) => s.pValue < alpha).length,
   };
-}
-
-function rank(segments: SegmentResult[], p: number): number {
-  return segments.filter((s) => s.pValue <= p).length;
 }
 
 function round(n: number, dp = 4): number {
