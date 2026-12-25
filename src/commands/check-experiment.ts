@@ -98,9 +98,9 @@ export function runCheckExperiment(idOrSpec: string, opts: CheckExperimentOption
   const warnings: string[] = [];
 
   // 1. SRM FIRST — is this experiment even valid to read? (BTS-5/P14)
-  let srmPass = true;
+  let srmPass: boolean | null = null; // null = the check did not run
   let srm: ReturnType<typeof srmCheck> | null = null;
-  if (spec.observed) {
+  if (spec.observed && spec.observed.some((n) => n > 0)) {
     run.tool("srm.chi-squared");
     const intended = spec.intended ?? spec.observed.map(() => 1);
     srm = srmCheck(spec.observed, intended);
@@ -133,6 +133,17 @@ export function runCheckExperiment(idOrSpec: string, opts: CheckExperimentOption
     run.finish("refused", "peeked winner");
     refuse(opts.json, peeking.recommendation, { peeking, method: spec.method });
   }
+  // No winner without an SRM result: an unchecked split can be a broken one (BTS-5/P14).
+  if (spec.declaringWinner && !srm) {
+    run.tool("refuse.srm-not-run", false);
+    run.finish("refused", "SRM not run");
+    refuse(
+      opts.json,
+      "No observed user counts, so the SRM check could not run. Add `observed` (users per variant) to the spec before declaring a winner (BTS-5/P14).",
+      { srm: null, method: spec.method },
+    );
+  }
+  if (!peeking.safe) warnings.push(peeking.recommendation);
 
   // 3. Pre-registration contract (BTS-17). Missing → a warning the readout can't
   //    be confirmatory (an unplanned slice is hypothesis-generating only).

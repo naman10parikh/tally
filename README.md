@@ -131,7 +131,8 @@ from GitHub.
   never bare local evaluation (where one user can get two values), and checks the blast radius first.
   `tally flag-sweep` finds zombie flags and refuses to reuse a retired key.
 - **No fake winners.** `tally check-experiment` checks sample-ratio mismatch first, then peeking,
-  pre-registration and multiple comparisons. It refuses (exit 3) rather than advise.
+  pre-registration and multiple comparisons. It refuses (exit 3) on a mismatch or a
+  peeked winner. The other checks add warnings.
 - **PII never reaches the store.** `tally capture-event` masks PII at the edge and identifies users in
   two calls; `tally audit-pii` scans the four places PII hides.
 - **Operate as an agent.** `tally read` uses typed queries and materializes recurring reads, so an agent

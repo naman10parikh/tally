@@ -33,7 +33,8 @@ experiments are different surfaces) or LLM/cost concerns (agentmoney).
 1. **Put OpenFeature at the call-site, vendor behind a provider (O15).** NEVER sprinkle vendor-specific
    SDK calls across the codebase — every vendor SDK call ties you to the platform (the Statsig ownership
    whiplash and the Oct-2025 LaunchDarkly/AWS outage are the proof-costs). A provider swap should be a
-   config change, not a rewrite. Use `tally wire-flag <key> --provider flagd|posthog`.
+   config change, not a rewrite. Use `tally wire-flag <key> --provider flagd` (the `posthog` provider is not
+   built yet and exits 1).
 2. **Choose the eval path: DB-eval OR pinned full property set — NEVER bare local-eval (O7/P1/P2).**
    For `distinct_id`/person-property targeting, either use `--db-eval` or pass the COMPLETE property set
    via `--pinned-props '{...}'`. `tally wire-flag` REFUSES (exit 3) a bare-local-eval target. Local eval
@@ -67,7 +68,7 @@ experiments are different surfaces) or LLM/cost concerns (agentmoney).
 ## Output
 
 - A flag wired through **OpenFeature** with the vendor behind a provider (flagd file-backed for the $0
-  path; PostHog for the hosted path) and a flagd `flags.json` carrying a real `targetingKey` rule.
+  path; the PostHog provider is not built yet) and a flagd `flags.json` carrying a real `targetingKey` rule.
 - An **eval path that is `db` or `pinned-props`, never bare local-eval**, with a reported blast-radius
   fraction from a dry-run before any rollout.
 - For temporary flags: an **expiry + owner** recorded at creation; a `flag-sweep` report distinguishing

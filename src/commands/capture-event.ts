@@ -17,7 +17,7 @@ import { canonicalize, type Registry, RegistrySchema } from "../registry/registr
 import { maskProps } from "../capture/pii-mask.js";
 import { captureToSink, defaultSinkPath, lastCaptured, type CapturedEvent } from "../capture/local-sink.js";
 import { buildIdentify } from "../identity/identify.js";
-import { parsePropsArg, emit, fail } from "./output.js";
+import { parsePropsArg, emit, fail, refuse } from "./output.js";
 import { startRun } from "../observability/run-logger.js";
 
 /** Options for `tally capture-event`. */
@@ -36,7 +36,7 @@ export interface CaptureEventOptions {
 }
 
 /** Load a registry file if present (capture is registry-conformant when one exists). */
-function loadRegistry(registryPath: string | undefined): Registry | null {
+function loadRegistry(registryPath: string | undefined, json: boolean): Registry | null {
   const candidates = registryPath
     ? [resolve(registryPath)]
     : [resolve(process.cwd(), ".tally-plan", "registry.json"), resolve(process.cwd(), "registry.json")];
@@ -45,10 +45,13 @@ function loadRegistry(registryPath: string | undefined): Registry | null {
       try {
         return RegistrySchema.parse(JSON.parse(readFileSync(p, "utf8")));
       } catch {
-        return null;
+        // The first candidate is the --registry file or tally's own registry, so a broken one
+        // stops the capture. A plain registry.json can belong to another tool.
+        if (p === candidates[0]) return fail(json, `"${p}" is not a valid registry, so nothing was stored`);
       }
     }
   }
+  if (registryPath) return fail(json, `no registry file found at "${registryPath}", so nothing was stored`);
   return null;
 }
 
@@ -81,12 +84,20 @@ export function runCaptureEvent(name: string, opts: CaptureEventOptions): void {
     (opts.allow ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   );
 
-  // Registry conformance (when a registry exists): warn-and-canonicalize, never
-  // silently store a mismatched name. The CI gate is the hard block; capture
-  // canonicalizes so it stays conformant.
+  // Registry conformance (when a registry exists): canonicalize the name, then
+  // refuse an event that is not registered, before anything is stored (O2).
   run.tool("registry.conform");
-  const reg = loadRegistry(opts.registry);
+  const reg = loadRegistry(opts.registry, opts.json);
   const registered = reg ? reg.events.some((e) => e.name === canonical) : null;
+  if (registered === false) {
+    run.tool("refuse.unregistered", false);
+    run.finish("refused", "unregistered event");
+    refuse(
+      opts.json,
+      `event "${canonical}" is not in the registry, so nothing was stored. Run \`tally track-plan\` to register it first (O2/BTS-1).`,
+      { event: canonical, registered },
+    );
+  }
 
   // PII MASK at the edge, BEFORE storage (O4/P8 — fail closed, one-way door).
   run.tool("pii.mask");
@@ -131,7 +142,7 @@ export function runCaptureEvent(name: string, opts: CaptureEventOptions): void {
       setOnceKeys: Object.keys(identify.$set_once),
       setKeys: Object.keys(identify.$set),
     },
-    registered, // true | false | null (no registry present)
+    registered, // true | null (no registry present); false is refused above
     shape: Object.fromEntries(Object.entries(masked).map(([k, v]) => [k, typeof v])),
     trace: run.trace,
   };
@@ -145,8 +156,5 @@ export function runCaptureEvent(name: string, opts: CaptureEventOptions): void {
   process.stdout.write(`  PII masked: ${droppedKeys.length > 0 ? chalk.green(droppedKeys.join(", ")) : chalk.dim("none present")}\n`);
   if (result.identify.setOnceKeys.length > 0) {
     process.stdout.write(`  $set_once:  ${chalk.green(result.identify.setOnceKeys.join(", "))} ${chalk.dim("(acquisition — never overwritten, O3)")}\n`);
-  }
-  if (registered === false) {
-    process.stdout.write(chalk.yellow(`  warning: "${canonical}" is not in the registry — run \`tally track-plan\` to register it.\n`));
   }
 }

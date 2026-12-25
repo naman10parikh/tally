@@ -70,8 +70,8 @@ export const TOOLS: ToolDef[] = [
       "Acceptance leg 2 (J4/O7/O15/BTS-12/P1/P2): wire a flag through OpenFeature using DB-eval or pinned props — NEVER bare local-eval (refused) — with a blast-radius pre-check + dry-run. Returns { wired, evalPath:'db'|'pinned-props', blastRadius, dryRun }.",
     inputSchema: {
       key: z.string().describe("flag key (lower snake_case)"),
-      provider: z.enum(["posthog", "flagd"]).optional().describe("flag provider (default flagd)"),
-      target: z.string().optional().describe("targeting key (distinct_id or a property)"),
+      provider: z.enum(["posthog", "flagd"]).optional().describe("flag provider (default flagd; posthog is not built yet and returns an error)"),
+      target: z.string().optional().describe("the exact targeting key to turn the flag on for, such as one user ID; use with dbEval (a property name is compared as text, not looked up)"),
       pinnedProps: z
         .record(z.string(), z.unknown())
         .optional()
