@@ -10,7 +10,7 @@
  */
 
 /** Property-key patterns that are PII unless explicitly allow-listed (P8). */
-export const PII_KEY_PATTERN = /(email|phone|ssn|social_?security|card|cc_?number|password|passwd|secret|token|api_?key|dob|date_?of_?birth|first_?name|last_?name|full_?name|address|zip|postcode)/i;
+export const PII_KEY_PATTERN = /(email|phone|ssn|social[_\s-]?security|card|cc[_\s-]?number|password|passwd|secret|token|api[_\s-]?key|dob|date[_\s-]?of[_\s-]?birth|first[_\s-]?name|last[_\s-]?name|full[_\s-]?name|address|zip|postcode)/i;
 
 /** Result of masking a props bag. */
 export interface MaskResult {
@@ -73,10 +73,12 @@ function maskValue(
  * through unchanged.
  */
 export function scrubUrl(value: string): string {
-  if (!/^https?:\/\//i.test(value)) return value;
+  // Any scheme counts: an app deep link (`myapp://reset?token=…`) carries PII the same way.
+  if (!/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
   try {
     const u = new URL(value);
-    return `${u.origin}${u.pathname}`;
+    // `u.origin` is the text "null" for an app scheme, so build it from the parts.
+    return `${u.protocol}//${u.host}${u.pathname}`;
   } catch {
     // Malformed URL with a query: cut at the first `?` defensively.
     const q = value.indexOf("?");

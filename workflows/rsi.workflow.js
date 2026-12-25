@@ -49,7 +49,8 @@ const WATCHLIST = {
 };
 
 /** A regex that finds a HogQL rate-limit number anywhere in a text. */
-const HOGQL_NUM = /HogQL[^.\n]*?(\d{2,5})\s*\/\s*(?:hour|hr)\b|(\d{2,5})\s*\/\s*(?:hour|hr)[^.\n]*?HogQL/gi;
+// Reads "2,400" as one number. A number before "HogQL" counts only within the same clause (no ";").
+const HOGQL_NUM = /HogQL[^.\n]*?(?<![\d,])(\d[\d,]*)\s*\/\s*(?:hour|hr)\b|(?<![\d,])(\d[\d,]*)\s*\/\s*(?:hour|hr)[^.;\n]*?HogQL/gi;
 /** A regex that finds a clone/use of an archived repo. */
 const ARCHIVED_REF = /(?:git\s+clone|github\.com\/|clone\s+)?\b(PostHog\/mcp|PostHog\/posthog-js-lite|posthog-js-lite)\b/gi;
 
@@ -70,7 +71,7 @@ export function scanForDrift(text) {
   let m;
   HOGQL_NUM.lastIndex = 0;
   while ((m = HOGQL_NUM.exec(text)) !== null) {
-    const num = Number(m[1] ?? m[2]);
+    const num = Number((m[1] ?? m[2]).replaceAll(",", ""));
     if (Number.isFinite(num) && num !== WATCHLIST.hogqlPerHour) {
       flags.push({
         kind: "stale-rate-limit",
@@ -153,10 +154,13 @@ function runDeterministic() {
   const caughtArchived = plantedFlags.some((f) => f.kind === "archived-repo" && /PostHog\/mcp/i.test(f.found));
   // 2c. Best-effort live check (non-fatal offline).
   const live = liveArchiveCheck();
-  const watchOk = pinsIntact.hogql120 && pinsIntact.specGapsPresent && caughtStaleRate && caughtArchived;
+  // 2d. Scan OUR brain for a wrong HogQL number. (It names the archived repos on purpose, to warn.)
+  const brainDrift = scanForDrift(brainText).filter((f) => f.kind === "stale-rate-limit");
+  const watchOk = pinsIntact.hogql120 && pinsIntact.specGapsPresent && caughtStaleRate && caughtArchived && brainDrift.length === 0;
   rec(steps, "re-verify-tool-matrix", watchOk ? "ok" : "fail", {
     pinsIntact,
     detector: { caughtStaleRate, caughtArchived, planted: plantedFlags },
+    brainDrift,
     liveArchiveCheck: live,
     watchlist: WATCHLIST,
   });
@@ -180,7 +184,7 @@ function runDeterministic() {
   const proposal = {
     ts: new Date().toISOString(),
     kind: "deterministic-watch",
-    findings: watchStep?.detail?.detector?.planted ?? [],
+    findings: watchStep?.detail?.brainDrift ?? [],
     pinsIntact: watchStep?.detail?.pinsIntact,
     note: "Deterministic RSI proposal (no LLM). The Claude half authors real diffs when CLAUDE_CODE_OAUTH_TOKEN is set.",
   };

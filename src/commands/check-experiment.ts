@@ -32,11 +32,11 @@ const ExperimentSchema = z.object({
   /** Observed user counts per variant (for SRM). */
   observed: z.array(z.number()).min(2).optional(),
   /** Intended allocation weights (default even split across variants). */
-  intended: z.array(z.number()).min(2).optional(),
+  intended: z.array(z.number().positive("every intended weight must be above 0")).min(2).optional(),
   /** Is the caller trying to declare a winner? */
   declaringWinner: z.boolean().default(false),
   currentN: z.number().optional(),
-  preRegisteredN: z.number().optional(),
+  preRegisteredN: z.number().positive("preRegisteredN must be above 0").optional(),
   direction: z.enum(["winner", "loser"]).optional(),
   /** Pre-registration contract (hypothesis + metric + segments written before data). */
   preRegistration: z

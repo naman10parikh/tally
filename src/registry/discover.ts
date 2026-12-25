@@ -70,8 +70,9 @@ function walk(dir: string, root: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Match `capture("name"` / `track('name'` / `.capture(\n  "name"` event calls. */
-const EVENT_CALL = /\b(?:capture|track)\s*\(\s*['"`]([^'"`\n]+)['"`]/g;
+/** Match `capture("name"` / `track('name'` / `.capture(\n  "name"` / `capture({ event: "name"` (posthog-node) calls. */
+const EVENT_CALL =
+  /\b(?:capture|track)\s*\(\s*(?:\{(?:[^{}]|\{[^{}]*\})*?\bevent['"]?\s*:\s*)?['"`]([^'"`\n]+)['"`]/g;
 /** Match `identify(`, `$set_once`, `$set` operators. */
 const IDENTIFY_CALL = /\bidentify\s*\(/;
 const SET_ONCE = /\$set_once\b/;
@@ -109,18 +110,17 @@ export function discoverEvents(dir: string): DiscoveredEvent[] {
     } catch {
       continue;
     }
-    const lines = text.split("\n");
     // Match over the whole text: formatters put a long call's name on the line after `capture(`.
     EVENT_CALL.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = EVENT_CALL.exec(text)) !== null) {
       const line = text.slice(0, m.index).split("\n").length;
-      const nameLine = line + m[0].split("\n").length - 1;
       out.push({
         name: m[1],
         file: file.slice(dir.length + 1),
         line,
-        props: extractInlineProps(lines[nameLine - 1]),
+        // Only what follows the name: an earlier `{...}` on the line belongs to something else.
+        props: extractInlineProps(text.slice(EVENT_CALL.lastIndex).split("\n", 1)[0]),
       });
     }
   }
@@ -142,9 +142,9 @@ function extractDeclaredNames(parsed: unknown): string[] {
   return [];
 }
 
-/** Best-effort: extract a `{ plan: "pro", email: "..." }` literal on one line. */
+/** Best-effort: extract the `, { plan: "pro", email: "..." }` literal that follows an event name on its line. */
 function extractInlineProps(line: string): Record<string, unknown> | undefined {
-  const objMatch = line.match(/\{[^{}]*\}/);
+  const objMatch = line.match(/^\s*,\s*(?:properties\s*:\s*)?\{[^{}]*/);
   if (!objMatch) return undefined;
   const props: Record<string, unknown> = {};
   const kv = /['"]?([A-Za-z0-9_]+)['"]?\s*:\s*(['"][^'"]*['"]|true|false|-?\d+(?:\.\d+)?)/g;
@@ -164,16 +164,30 @@ function parseLiteral(raw: string): unknown {
   return raw.slice(1, -1); // strip quotes
 }
 
-/** Every property key an identity call names on one line, shorthand keys included. */
+/** Every property key an identity call names, shorthand keys included. */
 function targetedKeys(line: string): string[] {
   const keys = new Set<string>();
   const first = line.match(SET_KEY)?.[1];
   if (first) keys.add(first);
   const open = line.indexOf("{", line.search(/\$set|\bidentify\s*\(/));
   if (open >= 0) {
-    for (const m of line.slice(open).matchAll(/[{,]\s*['"]?([A-Za-z0-9_]+)['"]?\s*(?=[:,}])/g)) keys.add(m[1]);
+    for (const m of line.slice(open).matchAll(/[{,](?:\s|\/\/[^\n]*\n)*['"]?([A-Za-z0-9_]+)['"]?\s*(?=[:,}])/g)) keys.add(m[1]);
   }
   return [...keys];
+}
+
+/** The identity call on line `i`, with the lines after it until its first bracket closes. */
+function callText(lines: string[], i: number): string {
+  let depth = 0;
+  for (let j = i; j < lines.length; j++) {
+    const from = j === i ? lines[i].search(/\$set|\bidentify\s*\(/) : 0;
+    for (const ch of lines[j].slice(from)) {
+      if ("([{".includes(ch)) depth++;
+      else if (")]}".includes(ch) && --depth <= 0) return lines.slice(i, j + 1).join("\n");
+    }
+    if (depth === 0) break;
+  }
+  return lines[i]; // no bracket, or one that never closes: this line only
 }
 
 /** Scan `dir` for identity calls (`identify`/`$set`/`$set_once`). */
@@ -199,7 +213,7 @@ export function discoverIdentity(dir: string): DiscoveredIdentity[] {
             : null;
       if (!op) continue;
       // One entry per property: any key can be the PII one, not only the first (P8).
-      const props = targetedKeys(line);
+      const props = targetedKeys(callText(lines, i));
       for (const prop of props.length > 0 ? props : [undefined]) {
         out.push({ file: rel, line: i + 1, op, prop, raw: line.trim() });
       }

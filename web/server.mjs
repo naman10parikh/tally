@@ -94,8 +94,8 @@ class ApiError extends Error {
  *
  * The CLI exits non-zero on a REFUSAL (rc=3 for a peeked winner / SRM-fail / tombstoned key) — that
  * is a SUCCESSFUL analysis, not a failure, and its stdout carries the `{refused:true, ...}` JSON we
- * want to render. So we never treat a non-zero rc as an error here; we only fail on non-parseable
- * stdout. (This mirrors the enforcer contract O20 — the refusal IS the product.)
+ * want to render. (This mirrors the enforcer contract O20 — the refusal IS the product.) Any other
+ * non-zero rc is a typed CLI error (rc=2 unknown ID, rc=1 bad input), never an answer to render.
  */
 function runTallyJson(args, timeoutMs = 30_000) {
   if (!existsSync(BIN)) {
@@ -119,6 +119,15 @@ function runTallyJson(args, timeoutMs = 30_000) {
   const out = (res.stdout ?? "").trim();
   if (!out) {
     throw new ApiError(502, `tally CLI emitted no output (rc=${res.status}): ${(res.stderr ?? "").slice(0, 200)}`);
+  }
+  if (res.status !== 0 && res.status !== 3) {
+    let message = out.slice(0, 200);
+    try {
+      message = JSON.parse(out).error ?? message;
+    } catch {
+      /* not JSON — report the raw output */
+    }
+    throw new ApiError(res.status === 2 ? 404 : 502, message);
   }
   try {
     return JSON.parse(out);

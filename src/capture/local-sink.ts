@@ -38,7 +38,10 @@ export function sinkPathIn(baseDir: string): string {
 /** Append one captured event to the local JSONL sink (creates the dir). */
 export function captureToSink(event: CapturedEvent, sinkPath: string = defaultSinkPath()): void {
   mkdirSync(dirname(sinkPath), { recursive: true });
-  appendFileSync(sinkPath, JSON.stringify(event) + "\n", "utf8");
+  // A write cut short leaves a last line with no newline. End it, so this event gets its own line.
+  const prior = existsSync(sinkPath) ? readFileSync(sinkPath, "utf8") : "";
+  const gap = prior === "" || prior.endsWith("\n") ? "" : "\n";
+  appendFileSync(sinkPath, gap + JSON.stringify(event) + "\n", "utf8");
 }
 
 /** Read every captured event back from the sink (for verification). */
@@ -48,7 +51,15 @@ export function readSink(sinkPath: string = defaultSinkPath()): CapturedEvent[] 
   return text
     .split("\n")
     .filter((l) => l.trim().length > 0)
-    .map((l) => JSON.parse(l) as CapturedEvent);
+    .flatMap((l): CapturedEvent[] => {
+      try {
+        return [JSON.parse(l) as CapturedEvent];
+      } catch {
+        // One damaged line must not hide the events around it.
+        process.stderr.write(`[local-sink] skipped an unreadable line in ${sinkPath}\n`);
+        return [];
+      }
+    });
 }
 
 /** Find the most recent captured event with a given name (verification helper). */

@@ -12,7 +12,7 @@
  * package.json), so it is independent of B1.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -325,8 +325,10 @@ export function explain(id: string, brainDir?: string): BrainChunk | null {
 // delegate here — the OR-branch of the Memory ✅ criterion, independent of B1). ---
 
 function isMain(): boolean {
-  const entry = process.argv[1] ? resolve(process.argv[1]) : "";
-  return entry === resolve(fileURLToPath(import.meta.url));
+  // Compare real paths: Node resolves links in import.meta.url but not in argv[1].
+  const entry = process.argv[1];
+  if (!entry || !existsSync(entry)) return false;
+  return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
 }
 
 function runCli(argv: string[]): number {

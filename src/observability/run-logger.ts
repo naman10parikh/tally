@@ -88,6 +88,10 @@ export class RunHandle {
   private readonly traceId: string;
   private readonly toolCalls: ToolCall[] = [];
   private finished = false;
+  /** Logs the run as an error if the process ends before `finish()`, such as through `fail()`. */
+  private readonly onExit = (): void => {
+    this.finish("error", "exited before finish");
+  };
 
   constructor(
     private readonly command: string,
@@ -95,6 +99,7 @@ export class RunHandle {
   ) {
     this.start = Date.now();
     this.traceId = randomUUID();
+    process.once("exit", this.onExit);
   }
 
   /** This run's real trace id (so a command can echo it in `--json` output). */
@@ -124,6 +129,7 @@ export class RunHandle {
     };
     if (!this.finished) {
       this.finished = true;
+      process.off("exit", this.onExit);
       appendRun(event, this.logPath);
     }
     return event;

@@ -50,6 +50,14 @@ export function runRead(opts: ReadOptions): void {
   // bounded/explicit on purpose — tally never emits an unbounded read.
   const retentionDays = opts.retentionDays ?? 7;
   const conversionWindow = opts.conversionWindow ?? "24h";
+  if (!Number.isInteger(retentionDays) || retentionDays < 1) {
+    run.finish("error", "bad retention window");
+    fail(opts.json, "--retention-days must be a whole number of days, 1 or more");
+  }
+  if (!conversionWindow.trim()) {
+    run.finish("error", "empty conversion window");
+    fail(opts.json, "--conversion-window must not be empty, for example 24h");
+  }
 
   // The materialization decision (O13/P11). For a recurring/looped read, emit a
   // MATERIALIZED endpoint plan, not a raw-HogQL loop.
