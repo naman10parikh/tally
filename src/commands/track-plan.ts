@@ -22,6 +22,7 @@ import {
   canonicalize,
   isCanonicalName,
 } from "../registry/registry.js";
+import { isAcquisitionProp } from "../identity/identify.js";
 import { emit, fail } from "./output.js";
 import { startRun } from "../observability/run-logger.js";
 
@@ -41,9 +42,6 @@ function inferType(value: unknown): PropType {
   }
   return "string";
 }
-
-/** Property keys that should ALWAYS be `$set_once` (acquisition/first-touch, O3). */
-const ACQUISITION_KEYS = /^(referral_source|referrer|utm_|first_|initial_|acquisition|signup_source|landing)/i;
 
 /**
  * Build a canonical registry from discovered events: collapse case/format
@@ -66,7 +64,7 @@ export function buildRegistry(discovered: ReturnType<typeof discoverEvents>): Re
         const key = canonicalize(pname);
         if (!key || spec.props.some((p) => p.name === key)) continue;
         const prop: PropSpec = { name: key, type: inferType(pval) };
-        if (ACQUISITION_KEYS.test(pname)) prop.identity = "set_once";
+        if (isAcquisitionProp(key)) prop.identity = "set_once";
         spec.props.push(prop);
       }
     }
@@ -144,7 +142,7 @@ import { fileURLToPath } from "node:url";
 // --- inlined scanner (faithful minimal port of src/registry/discover.ts) ---
 const CODE_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"]);
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", "coverage"]);
-const EVENT_CALL = /\\b(?:capture|track)\\s*\\(\\s*['"\\\`]([^'"\\\`]+)['"\\\`]/g;
+const EVENT_CALL = /\\b(?:capture|track)\\s*\\(\\s*['"\\\`]([^'"\\\`\\n]+)['"\\\`]/g;
 
 function walk(dir, out = []) {
   let entries;
@@ -181,13 +179,10 @@ function discoverEvents(dir) {
   for (const file of walk(dir)) {
     let text;
     try { text = readFileSync(file, "utf8"); } catch { continue; }
-    const lines = text.split("\\n");
-    for (let i = 0; i < lines.length; i++) {
-      EVENT_CALL.lastIndex = 0;
-      let m;
-      while ((m = EVENT_CALL.exec(lines[i])) !== null) {
-        out.push({ name: m[1], file: file.slice(dir.length + 1), line: i + 1 });
-      }
+    EVENT_CALL.lastIndex = 0;
+    let m;
+    while ((m = EVENT_CALL.exec(text)) !== null) {
+      out.push({ name: m[1], file: file.slice(dir.length + 1), line: text.slice(0, m.index).split("\\n").length });
     }
   }
   return out;
@@ -213,17 +208,15 @@ function validateEvents(reg, discovered) {
     if (existing && existing.name !== ev.name) continue;
     byCanonical.set(key, ev);
   }
-  const byExact = new Map(reg.events.map((e) => [e.name, e]));
   const violations = [];
   for (const ev of discovered) {
     const canonical = canonicalize(ev.name);
-    const exact = byExact.get(ev.name);
     const canon = byCanonical.get(canonical);
     if (!canon) {
       violations.push({ kind: "unregistered", event: ev.name, message: \`Event "\${ev.name}" is not in the registry — register it (the second engineer cannot bypass the ledger, O2).\` });
       continue;
     }
-    if (!exact && canon.name !== ev.name) {
+    if (canon.name !== ev.name) {
       violations.push({ kind: "case-variant", event: ev.name, canonical: canon.name, message: \`Event "\${ev.name}" is a case/format variant of registered "\${canon.name}" — fix the spelling (casing is a semantic boundary, BTS-1). Do NOT rename the historical stream; alias at query time.\` });
       continue;
     }

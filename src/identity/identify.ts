@@ -10,6 +10,8 @@
  * No `any`, named exports only.
  */
 
+import { canonicalize } from "../registry/registry.js";
+
 /** A built identify() payload split into the two operators. */
 export interface IdentifyPayload {
   distinctId: string;
@@ -30,7 +32,7 @@ export const ACQUISITION_KEY = /^(referral_source|referrer|utm_|first_|initial_|
 export function buildIdentify(distinctId: string, props: Record<string, unknown>): IdentifyPayload {
   const payload: IdentifyPayload = { distinctId, $set_once: {}, $set: {} };
   for (const [key, value] of Object.entries(props)) {
-    if (ACQUISITION_KEY.test(key)) {
+    if (isAcquisitionProp(key)) {
       payload.$set_once[key] = value;
     } else {
       payload.$set[key] = value;
@@ -41,5 +43,6 @@ export function buildIdentify(distinctId: string, props: Record<string, unknown>
 
 /** True if a prop key is an acquisition/first-touch prop (used by the hook gate). */
 export function isAcquisitionProp(key: string): boolean {
-  return ACQUISITION_KEY.test(key);
+  // Test the snake_case form, so `referralSource` counts the same as `referral_source`.
+  return ACQUISITION_KEY.test(canonicalize(key));
 }

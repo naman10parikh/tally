@@ -10,7 +10,7 @@
  */
 
 /** Property-key patterns that are PII unless explicitly allow-listed (P8). */
-export const PII_KEY_PATTERN = /(email|phone|ssn|social_security|card|cc_number|password|passwd|secret|token|api_key|dob|date_of_birth|first_name|last_name|full_name|address|zip|postcode)/i;
+export const PII_KEY_PATTERN = /(email|phone|ssn|social_?security|card|cc_?number|password|passwd|secret|token|api_?key|dob|date_?of_?birth|first_?name|last_?name|full_?name|address|zip|postcode)/i;
 
 /** Result of masking a props bag. */
 export interface MaskResult {
@@ -42,10 +42,29 @@ export function maskProps(
       droppedKeys.push(key);
       continue;
     }
-    masked[key] = typeof value === "string" ? scrubUrl(value) : value;
+    masked[key] = maskValue(value, key, allowlist, droppedKeys);
   }
 
   return { masked, droppedKeys };
+}
+
+/** Mask one value, going into nested objects and arrays (dropped keys are recorded by path). */
+function maskValue(
+  value: unknown,
+  path: string,
+  allowlist: ReadonlySet<string>,
+  droppedKeys: string[],
+): unknown {
+  if (typeof value === "string") return scrubUrl(value);
+  if (Array.isArray(value)) {
+    return value.map((v, i) => maskValue(v, `${path}[${i}]`, allowlist, droppedKeys));
+  }
+  if (typeof value === "object" && value !== null && !(value instanceof Date)) {
+    const inner = maskProps(value as Record<string, unknown>, allowlist);
+    droppedKeys.push(...inner.droppedKeys.map((k) => `${path}.${k}`));
+    return inner.masked;
+  }
+  return value;
 }
 
 /**

@@ -128,8 +128,11 @@ export function runAuditPii(dir: string, opts: AuditPiiOptions): void {
       }
 
       // (1 · autocapture input meta) inputs with PII-named name/id without opt-out.
-      const inputMatch = line.match(/<input[^>]*\b(?:name|id)\s*=\s*["']([^"']+)["']/i);
-      if (inputMatch && isPiiKey(inputMatch[1]) && !/ph-no-capture/.test(line)) {
+      // Every name and id counts: a harmless id after name="email" must not hide it.
+      const inputMatch = (line.match(/<input[^>]*/gi) ?? [])
+        .flatMap((tag) => [...tag.matchAll(/\b(?:name|id)\s*=\s*["']([^"']+)["']/gi)])
+        .find((m) => isPiiKey(m[1]));
+      if (inputMatch && !/ph-no-capture/.test(line)) {
         findings.push({
           pitfall: "P8",
           surface: "autocapture-input-meta",

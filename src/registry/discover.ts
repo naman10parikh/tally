@@ -71,7 +71,7 @@ function walk(dir: string, root: string, out: string[] = []): string[] {
 }
 
 /** Match `capture("name"` / `track('name'` / `.capture(\n  "name"` event calls. */
-const EVENT_CALL = /\b(?:capture|track)\s*\(\s*['"`]([^'"`]+)['"`]/g;
+const EVENT_CALL = /\b(?:capture|track)\s*\(\s*['"`]([^'"`\n]+)['"`]/g;
 /** Match `identify(`, `$set_once`, `$set` operators. */
 const IDENTIFY_CALL = /\bidentify\s*\(/;
 const SET_ONCE = /\$set_once\b/;
@@ -110,17 +110,18 @@ export function discoverEvents(dir: string): DiscoveredEvent[] {
       continue;
     }
     const lines = text.split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      EVENT_CALL.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = EVENT_CALL.exec(lines[i])) !== null) {
-        out.push({
-          name: m[1],
-          file: file.slice(dir.length + 1),
-          line: i + 1,
-          props: extractInlineProps(lines[i]),
-        });
-      }
+    // Match over the whole text: formatters put a long call's name on the line after `capture(`.
+    EVENT_CALL.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = EVENT_CALL.exec(text)) !== null) {
+      const line = text.slice(0, m.index).split("\n").length;
+      const nameLine = line + m[0].split("\n").length - 1;
+      out.push({
+        name: m[1],
+        file: file.slice(dir.length + 1),
+        line,
+        props: extractInlineProps(lines[nameLine - 1]),
+      });
     }
   }
   return out;
@@ -163,6 +164,18 @@ function parseLiteral(raw: string): unknown {
   return raw.slice(1, -1); // strip quotes
 }
 
+/** Every property key an identity call names on one line, shorthand keys included. */
+function targetedKeys(line: string): string[] {
+  const keys = new Set<string>();
+  const first = line.match(SET_KEY)?.[1];
+  if (first) keys.add(first);
+  const open = line.indexOf("{", line.search(/\$set|\bidentify\s*\(/));
+  if (open >= 0) {
+    for (const m of line.slice(open).matchAll(/[{,]\s*['"]?([A-Za-z0-9_]+)['"]?\s*(?=[:,}])/g)) keys.add(m[1]);
+  }
+  return [...keys];
+}
+
 /** Scan `dir` for identity calls (`identify`/`$set`/`$set_once`). */
 export function discoverIdentity(dir: string): DiscoveredIdentity[] {
   const out: DiscoveredIdentity[] = [];
@@ -177,14 +190,18 @@ export function discoverIdentity(dir: string): DiscoveredIdentity[] {
     const lines = text.split("\n");
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      const keyMatch = line.match(SET_KEY);
-      const prop = keyMatch?.[1];
-      if (SET_ONCE.test(line)) {
-        out.push({ file: rel, line: i + 1, op: "set_once", prop, raw: line.trim() });
-      } else if (SET_PROP.test(line)) {
-        out.push({ file: rel, line: i + 1, op: "set", prop, raw: line.trim() });
-      } else if (IDENTIFY_CALL.test(line)) {
-        out.push({ file: rel, line: i + 1, op: "identify", raw: line.trim() });
+      const op = SET_ONCE.test(line)
+        ? "set_once"
+        : SET_PROP.test(line)
+          ? "set"
+          : IDENTIFY_CALL.test(line)
+            ? "identify"
+            : null;
+      if (!op) continue;
+      // One entry per property: any key can be the PII one, not only the first (P8).
+      const props = targetedKeys(line);
+      for (const prop of props.length > 0 ? props : [undefined]) {
+        out.push({ file: rel, line: i + 1, op, prop, raw: line.trim() });
       }
     }
   }

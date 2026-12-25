@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import chalk from "chalk";
 import { z } from "zod";
-import { emit, refuse } from "./output.js";
+import { emit, fail, refuse } from "./output.js";
 import { startRun } from "../observability/run-logger.js";
 
 /** Flag metadata tally sweeps (a `tally-flags.json` ledger, or inferred). */
@@ -53,14 +53,15 @@ function daysSince(iso: string | undefined): number | null {
   return Math.floor((Date.now() - t) / (1000 * 60 * 60 * 24));
 }
 
-/** Load the flag ledger (tally-flags.json), or an empty one. */
-export function loadLedger(dir: string): z.infer<typeof LedgerSchema> {
+/** Load the flag ledger (tally-flags.json), or an empty one. `onBroken` runs for a file that is not a valid ledger. */
+export function loadLedger(dir: string, onBroken?: (path: string) => never): z.infer<typeof LedgerSchema> {
   for (const name of ["tally-flags.json", join(".tally-plan", "flags.json")]) {
     const p = resolve(dir, name);
     if (existsSync(p)) {
       try {
         return LedgerSchema.parse(JSON.parse(readFileSync(p, "utf8")));
       } catch {
+        onBroken?.(p);
         // fall through
       }
     }
@@ -72,7 +73,11 @@ export function loadLedger(dir: string): z.infer<typeof LedgerSchema> {
 export function runFlagSweep(opts: FlagSweepOptions): void {
   const run = startRun("flag-sweep");
   const dir = resolve(opts.dir ?? process.cwd());
-  const ledger = loadLedger(dir);
+  // A broken ledger hides its tombstones, so stop instead of sweeping an empty one (P27).
+  const ledger = loadLedger(dir, (path) => {
+    run.finish("error", "unreadable flag ledger");
+    return fail(opts.json, `"${path}" is not a valid flag ledger, so no key could be checked. Fix it and run again.`);
+  });
 
   // The reuse refusal (P27/BTS-6) — fail closed on a recycled key.
   if (opts.reuse) {
