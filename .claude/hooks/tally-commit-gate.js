@@ -55,7 +55,7 @@ const RULES = [
     test: (line) =>
       /\$set\s*(?:\(|:)/.test(line) &&
       !/\$set_once/.test(line) &&
-      /(referral_source|referrer|utm_|first_touch|first_seen|initial_|acquisition|signup_source|landing_page|original_)/i.test(
+      /(referral_?source|referr?er|utm_|utm(?:source|medium|campaign|term|content)|first_?touch|first_?seen|initial_|acquisition|sign_?up_?source|landing_?page|original_)/i.test(
         line,
       ),
     why: "`$set` on an acquisition/first-touch prop overwrites the original channel forever — use `$set_once` (O3/BTS-3/P23). Acquisition history is a retroactive-loss class; once overwritten it cannot be recovered.",
@@ -93,7 +93,7 @@ const RULES = [
     // call-site carrying a raw PII key, when no allowlist marker is on the line.
     test: (line) =>
       /(capture|identify|\$set|\$set_once)\s*(?:\(|:)/.test(line) &&
-      /["']?(email|phone|ssn|social_security|card|cc_number|password|passwd|secret|api_key|dob|date_of_birth)["']?\s*:/i.test(
+      /["']?(e[-_. ]?mail|phone|ssn|social[-_. ]?security|card|cc[-_. ]?number|password|passwd|secret|token|api[-_. ]?key|dob|date[-_. ]?of[-_. ]?birth|(?:first|last|full)[-_. ]?name|address|zip|post[-_. ]?code)["']?\s*:/i.test(
         line,
       ) &&
       !/(allowlist|allow_list|allowList|pii-ok|pii_ok|@pii-allow)/i.test(line),

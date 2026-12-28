@@ -24,7 +24,7 @@ import { emit, refuse, fail } from "./output.js";
 import { startRun } from "../observability/run-logger.js";
 
 /** Zod schema for an experiment spec (the file/inline tally checks). */
-const ExperimentSchema = z.object({
+const ExperimentFields = z.object({
   id: z.string().optional(),
   method: z
     .enum(["frequentist-fixed-horizon", "frequentist-sequential", "bayesian"])
@@ -62,6 +62,21 @@ const ExperimentSchema = z.object({
   conversionWindow: z.string().optional(),
 });
 
+const ExperimentSchema = ExperimentFields.refine((s) => !s.observed || !s.intended || s.observed.length === s.intended.length, {
+  message: "intended needs one weight for each observed count",
+});
+
+const bare = (name: string): string => name.toLowerCase().replace(/[^a-z]/g, "");
+
+/** The fields of a spec that this command does not read. `meant` is the field that the name most likely stands for. */
+function unreadFields(raw: unknown): { name: string; meant?: string }[] {
+  const known = Object.keys(ExperimentFields.shape);
+  return Object.keys(raw as object).filter((name) => !known.includes(name)).map((name) => ({
+    name,
+    meant: /winner/i.test(name) ? "declaringWinner" : known.find((k) => k !== "id" && bare(name).includes(bare(k))),
+  }));
+}
+
 export type ExperimentSpec = z.infer<typeof ExperimentSchema>;
 
 /** Options for `tally check-experiment`. */
@@ -70,7 +85,7 @@ export interface CheckExperimentOptions {
 }
 
 /** Load the spec from a JSON file path or an inline JSON string. */
-function loadSpec(idOrSpec: string, json: boolean): ExperimentSpec {
+function loadSpec(idOrSpec: string, json: boolean): { spec: ExperimentSpec; unread: string[] } {
   let raw: unknown;
   const asPath = resolve(idOrSpec);
   if (existsSync(asPath)) {
@@ -93,14 +108,21 @@ function loadSpec(idOrSpec: string, json: boolean): ExperimentSpec {
   if (!parsed.success) {
     return fail(json, `invalid experiment spec: ${parsed.error.issues.map((i) => i.message).join("; ")}`);
   }
-  return parsed.data;
+  // `intended_split` or `declaring_winner` would be skipped, and the checks would then pass on the defaults.
+  const unread = unreadFields(raw);
+  const misspelled = unread.filter((f) => f.meant);
+  if (misspelled.length > 0) {
+    return fail(json, `invalid experiment spec: ${misspelled.map((f) => `"${f.name}" is not a field; use "${f.meant}"`).join("; ")}`);
+  }
+  return { spec: parsed.data, unread: unread.map((f) => f.name) };
 }
 
 /** Run `tally check-experiment <id|spec>`. */
 export function runCheckExperiment(idOrSpec: string, opts: CheckExperimentOptions): void {
   const run = startRun("check-experiment");
-  const spec = loadSpec(idOrSpec, opts.json);
+  const { spec, unread } = loadSpec(idOrSpec, opts.json);
   const warnings: string[] = [];
+  if (unread.length > 0) warnings.push(`Not read, so not checked: ${unread.join(", ")}. tally does not know these fields.`);
 
   // 1. SRM FIRST — is this experiment even valid to read? (BTS-5/P14)
   let srmPass: boolean | null = null; // null = the check did not run

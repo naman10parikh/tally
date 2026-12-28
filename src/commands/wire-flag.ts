@@ -129,6 +129,17 @@ export async function runWireFlag(key: string, opts: WireFlagOptions): Promise<v
     );
   }
 
+  // On the static path the flag holds no rule, so a target would be dropped without a word.
+  if (opts.target && evalPath === "static") {
+    run.tool("refuse.target-not-held", false);
+    run.finish("refused", "target not held");
+    refuse(
+      opts.json,
+      `the flag cannot hold the target "${opts.target}", so it would be off for everyone. tally can target one user ID: pass --target <user id> --db-eval, or leave --target out for a flag that is off until you ramp it.`,
+      { key, target: opts.target, evalPath },
+    );
+  }
+
   // Build the flagd flag + the blast-radius pre-check BEFORE any rollout.
   const flag = buildFlagdFlag(key, evalPath, opts.target);
   const population = opts.population
