@@ -106,7 +106,7 @@ export function blastRadius(opts: {
     return 1;
   }
   const hit = pop.filter((id) => id === opts.target).length;
-  return Math.round((hit / pop.length) * 1000) / 1000;
+  return hit / pop.length; // not rounded: one user of 5,000 is not 0
 }
 
 /**

@@ -107,11 +107,11 @@ The code does not yet enforce these. Check them yourself, and delete a line here
 - `wire-flag` finds retired keys only in `tally-flags.json` or `.tally-plan/flags.json` in the folder it runs in.
   A broken ledger there stops it with exit 1. With no ledger there the check passes, which proves nothing. For a ledger in another folder, run
   `tally flag-sweep --dir <dir> --reuse <key>` first. `wire-flag` never adds keys to that ledger.
-- `wire-flag` refuses a target only when its name contains `distinct_id`, `person`, `user` or `prop`. For
-  another person property, such as `plan` or `email`, without `--db-eval` it returns `evalPath: "static"` and
-  writes a flag that is off for everyone, even with `--pinned-props`. Do not report that flag as targeted.
 - The targeting rule compares the user's targeting key with the `--target` text itself. It can match one
-  user ID, but not a property such as `plan`.
+  user ID, but not a property such as `plan`. With `--db-eval`, `--target plan` is still wired, and that flag is
+  off for everyone but a user whose ID is `plan`. Do not report it as targeted.
+- The mask finds e-mail addresses, `token=…` pairs and web addresses inside any text. A name, a phone number or a
+  street in plain text is stored as given.
 - `check-experiment` refuses a peeked winner, or a winner with no `observed` counts, only when the spec has
   `declaringWinner: true`. The default is false. Without it, both cases exit 0 with a warning and
   `verdict: "valid-with-warnings"`. `srmPass: null` means the SRM check did not run. Set `declaringWinner: true`

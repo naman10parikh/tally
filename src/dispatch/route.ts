@@ -122,11 +122,11 @@ export function runRoute(opts: RouteOptions): RouteResult {
         "--provider",
         "flagd",
         "--target",
-        "plan",
+        "user_1", // the rule compares user IDs, so `plan` would match nobody
         "--pinned-props",
         JSON.stringify({ plan: "pro" }),
         "--population",
-        "a,b,c",
+        "user_1,b,c",
       ])
     ) {
       haltedAt = "wire-flag";
