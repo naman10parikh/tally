@@ -103,6 +103,18 @@ export function runCaptureEvent(name: string, opts: CaptureEventOptions): void {
   run.tool("pii.mask");
   const { masked, droppedKeys } = maskProps(rawProps, allowlist);
 
+  // The distinct_id is stored as given, so an email address must not get in. Masking or hashing it
+  // would merge or split people (O3/BTS-3), so refuse, and keep the address out of the reason.
+  if (opts.distinctId && /[^\s@]@[^\s@]+\.[^\s@]/.test(opts.distinctId)) {
+    run.tool("refuse.email-distinct-id", false);
+    run.finish("refused", "email address as distinct_id");
+    refuse(
+      opts.json,
+      "the distinct_id looks like an email address, so nothing was stored. Pass an ID that is not personal, such as the app's own user ID (O4/P8).",
+      { event: canonical },
+    );
+  }
+
   // Two-call identify(): route acquisition props to `$set_once` (O3/BTS-3). We
   // mask the identify props too — acquisition props can also carry PII.
   const identify = buildIdentify(opts.distinctId ?? "anon", maskProps(rawProps, allowlist).masked);

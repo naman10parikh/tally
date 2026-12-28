@@ -87,7 +87,7 @@ export function buildProgram(): Command {
     .argument("<name>", "event name")
     .option("--props <json>", "event properties as a JSON object")
     .option("--sink <sink>", "local | posthog (posthog is not built yet and exits 1)", "local")
-    .option("--distinct-id <id>", "distinct_id to attribute the event to")
+    .option("--distinct-id <id>", "distinct_id to attribute the event to (an email address is refused)")
     .option("--registry <file>", "registry to validate against")
     .option("--out <file>", "local sink file (default: .capture/events.jsonl)")
     .option("--allow <keys>", "comma-separated keys to allow past the PII mask")

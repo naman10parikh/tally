@@ -74,15 +74,18 @@ function maskValue(
  */
 export function scrubUrl(value: string): string {
   // Any scheme counts: an app deep link (`myapp://reset?token=…`) carries PII the same way.
-  if (!/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
+  if (!/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+    // So does an address with no scheme: a path (`/signup?email=…`), or any other one with a
+    // `name=` after its `?` or `#`. Plain text such as "is this ok?" is kept.
+    return /^\s*(\/|[\w./:@%~+-]*[?#]\S*=)/.test(value) ? value.split(/[?#]/, 1)[0] : value;
+  }
   try {
     const u = new URL(value);
     // `u.origin` is the text "null" for an app scheme, so build it from the parts.
     return `${u.protocol}//${u.host}${u.pathname}`;
   } catch {
-    // Malformed URL with a query: cut at the first `?` defensively.
-    const q = value.indexOf("?");
-    return q >= 0 ? value.slice(0, q) : value;
+    // Malformed URL with a query or a fragment: cut at the first `?` or `#` defensively.
+    return value.split(/[?#]/, 1)[0];
   }
 }
 
