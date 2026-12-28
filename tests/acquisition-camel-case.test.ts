@@ -13,6 +13,11 @@ describe("camelCase acquisition props", () => {
     expect(p.$set).toEqual({ plan: "pro" });
   });
 
+  it("counts UTMSource, signUpSource and the HTTP spelling of referrer", () => {
+    const p = buildIdentify("u1", { UTMSource: "ads", utmsource: "ads", signUpSource: "ads", referer: "https://g.co/", plan: "pro" });
+    expect(Object.keys(p.$set)).toEqual(["plan"]);
+  });
+
   it("buildRegistry marks them set_once", () => {
     const reg = buildRegistry([{ name: "signup", file: "a.ts", line: 1, props: { utmSource: "ads", plan: "pro" } }]);
     expect(reg.events[0].props).toEqual([

@@ -23,7 +23,7 @@ function capture(distinctId: string): ReturnType<typeof tally> {
 }
 
 describe("capture-event distinct_id", () => {
-  it.each(["a@b.c", "Ann.Lee+shop@example.co.uk", "mailto:a@b.com"])(
+  it.each(["a@b.c", "Ann.Lee+shop@example.co.uk", "mailto:a@b.com", "ann%40example.com"])(
     "refuses the email address %s and stores nothing",
     (id) => {
       const r = capture(id);

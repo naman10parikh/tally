@@ -29,8 +29,11 @@ const ExperimentSchema = z.object({
   method: z
     .enum(["frequentist-fixed-horizon", "frequentist-sequential", "bayesian"])
     .default("frequentist-fixed-horizon"),
-  /** Observed user counts per variant (for SRM). */
-  observed: z.array(z.number()).min(2).optional(),
+  /** Observed user counts per variant (for SRM). Shares such as 0.52 would fit any split. */
+  observed: z
+    .array(z.number().int("observed must be whole user counts, not shares").nonnegative("an observed user count cannot be below 0"))
+    .min(2)
+    .optional(),
   /** Intended allocation weights (default even split across variants). */
   intended: z.array(z.number().positive("every intended weight must be above 0")).min(2).optional(),
   /** Is the caller trying to declare a winner? */
@@ -47,7 +50,9 @@ const ExperimentSchema = z.object({
     })
     .optional(),
   /** Per-segment p-values for a post-hoc readout (triggers correction). */
-  segments: z.array(z.object({ segment: z.string(), pValue: z.number() })).optional(),
+  segments: z
+    .array(z.object({ segment: z.string(), pValue: z.number().min(0, "pValue must be from 0 to 1").max(1, "pValue must be from 0 to 1, not a percentage") }))
+    .optional(),
   /** Experiment shape flags for the shibboleth checks. */
   cupedEnabled: z.boolean().optional(),
   productType: z.enum(["one-shot", "repeat-usage"]).optional(),
@@ -121,17 +126,20 @@ export function runCheckExperiment(idOrSpec: string, opts: CheckExperimentOption
 
   // 2. Peeking guard — refuse a peeked winner on a fixed-horizon test (BTS-4/O6).
   run.tool("peeking.guard");
+  // N counts users, so `currentN` cannot be above the observed total.
+  const users = spec.observed?.reduce((a, b) => a + b, 0) ?? Infinity;
+  const currentN = Math.min(spec.currentN ?? 0, users);
   const peeking = peekingGuard({
     method: spec.method as ExperimentMethod,
     declaringWinner: spec.declaringWinner,
-    currentN: spec.currentN ?? 0,
+    currentN,
     preRegisteredN: spec.preRegisteredN,
     direction: spec.direction,
   });
   if (spec.declaringWinner && !peeking.winnerAllowed) {
     run.tool("refuse.peeked-winner", false);
     run.finish("refused", "peeked winner");
-    refuse(opts.json, peeking.recommendation, { peeking, method: spec.method });
+    refuse(opts.json, peeking.recommendation, { peeking, method: spec.method, currentN, preRegisteredN: spec.preRegisteredN });
   }
   // No winner without an SRM result: an unchecked split can be a broken one (BTS-5/P14).
   if (spec.declaringWinner && !srm) {

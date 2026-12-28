@@ -33,6 +33,12 @@ describe("check-experiment preRegisteredN", () => {
     expect(r.out).toMatch(/preRegisteredN must be above 0/);
   });
 
+  it("refuses a winner when fewer users were observed than N, whatever currentN says", () => {
+    const r = check({ declaringWinner: true, currentN: 40000, preRegisteredN: 40000, observed: [600, 600] });
+    expect(r.code).toBe(3);
+    expect(JSON.parse(r.out)).toMatchObject({ refused: true, currentN: 1200, preRegisteredN: 40000 });
+  });
+
   it("still allows a winner once a real N is reached", () => {
     const r = check({ declaringWinner: true, currentN: 2000, preRegisteredN: 2000, observed: [1000, 1000] });
     expect(r.code).toBe(0);

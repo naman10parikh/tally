@@ -21,8 +21,11 @@ export interface IdentifyPayload {
   $set: Record<string, unknown>;
 }
 
-/** Acquisition / first-touch property keys (must be `$set_once`, O3/P23). */
-export const ACQUISITION_KEY = /^(referral_source|referrer|utm_|first_|initial_|acquisition|signup_source|landing|original_)/i;
+/**
+ * Acquisition / first-touch property keys (must be `$set_once`, O3/P23). `UTMSource` has no
+ * underscore after `canonicalize`, and HTTP spells its header `referer`.
+ */
+export const ACQUISITION_KEY = /^(referral_source|referr?er|utm|first_|initial_|acquisition|sign_?up_source|landing|original_)/i;
 
 /**
  * Split a flat props bag into the `$set_once` (acquisition) and `$set` (mutable)

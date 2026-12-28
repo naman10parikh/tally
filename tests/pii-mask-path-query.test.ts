@@ -15,6 +15,9 @@ describe("scrubUrl on an address with no scheme", () => {
     ["../signup?user[email]=a@b.com", "../signup"],
     ["?plan=pro&email=a@b.com", ""],
     ["#/signup?email=a@b.com", ""],
+    ["www.shop.com/dp/B0/ref=sr_1_1?email=a@b.com", "www.shop.com/dp/B0/ref=sr_1_1"],
+    ["münchen.de/anmelden?email=a@b.de", "münchen.de/anmelden"],
+    ["jdbc:postgresql://db1:5432,db2:5432/app?user=ann&password=pw", "jdbc:postgresql://db1:5432,db2:5432/app"],
   ])("cuts %s", (value, kept) => {
     expect(scrubUrl(value)).toBe(kept);
   });

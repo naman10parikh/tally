@@ -48,7 +48,7 @@ export function classifyEvalPath(opts: {
   const { target, dbEval, pinnedProps } = opts;
   if (!target) return "static";
   if (dbEval) return "db";
-  const targetsPerson = /distinct_id|person|user|prop/i.test(target);
+  const targetsPerson = /distinct[\W_]*id|person|user|prop/i.test(target);
   if (targetsPerson) {
     if (pinnedProps && Object.keys(pinnedProps).length > 0) return "pinned-props";
     return "bare-local-eval";

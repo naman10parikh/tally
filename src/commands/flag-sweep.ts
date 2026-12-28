@@ -36,6 +36,7 @@ const LedgerSchema = z.object({
 });
 
 export type FlagMeta = z.infer<typeof FlagMetaSchema>;
+type Ledger = z.infer<typeof LedgerSchema>;
 
 export interface FlagSweepOptions {
   dir?: string;
@@ -53,20 +54,34 @@ function daysSince(iso: string | undefined): number | null {
   return Math.floor((Date.now() - t) / (1000 * 60 * 60 * 24));
 }
 
-/** Load the flag ledger (tally-flags.json), or an empty one. `onBroken` runs for a file that is not a valid ledger. */
-export function loadLedger(dir: string, onBroken?: (path: string) => never): z.infer<typeof LedgerSchema> {
+/**
+ * Load the flag ledger, or an empty one. It can be in two files, and a key retired in either is retired.
+ * `onBroken` runs for a file that is not a valid ledger.
+ */
+export function loadLedger(dir: string, onBroken?: (path: string) => never): Ledger {
+  const ledger: Ledger = { flags: [], tombstones: [] };
   for (const name of ["tally-flags.json", join(".tally-plan", "flags.json")]) {
     const p = resolve(dir, name);
     if (existsSync(p)) {
       try {
-        return LedgerSchema.parse(JSON.parse(readFileSync(p, "utf8")));
+        const found = LedgerSchema.parse(JSON.parse(readFileSync(p, "utf8")));
+        ledger.flags.push(...found.flags.filter((f) => !ledger.flags.some((known) => known.key === f.key)));
+        ledger.tombstones.push(...found.tombstones);
       } catch {
         onBroken?.(p);
         // fall through
       }
     }
   }
-  return { flags: [], tombstones: [] };
+  return ledger;
+}
+
+/** The first of `key_v2`, `key_v3` and so on that is neither retired nor in use (P27). */
+export function freshKey(key: string, ledger: Ledger, inUse: string[] = []): string {
+  const taken = new Set([...ledger.tombstones, ...ledger.flags.map((f) => f.key), ...inUse]);
+  let n = 2;
+  while (taken.has(`${key}_v${n}`)) n++;
+  return `${key}_v${n}`;
 }
 
 /** Run `tally flag-sweep`. */
@@ -85,21 +100,27 @@ export function runFlagSweep(opts: FlagSweepOptions): void {
   });
 
   // The reuse refusal (P27/BTS-6) — fail closed on a recycled key.
-  if (opts.reuse) {
+  if (opts.reuse !== undefined) {
     run.tool("reuse.check");
-    if (ledger.tombstones.includes(opts.reuse)) {
+    // A stray space or line end must not make a retired key look fresh, and no key at all is not a pass.
+    const key = opts.reuse.trim();
+    if (!key) {
+      run.finish("error", "empty reuse key");
+      fail(opts.json, "--reuse needs a flag key, so no key could be checked");
+    }
+    if (ledger.tombstones.includes(key)) {
       run.tool("refuse.key-reuse", false);
       run.finish("refused", "flag key reuse");
       refuse(
         opts.json,
-        `flag key "${opts.reuse}" is tombstoned and must NEVER be reused (the Knight Capital class — $440M/45min, P27). Mint a FRESH key; the cost of a fresh key is zero, the cost of reuse is unbounded.`,
-        { tombstoned: opts.reuse, freshKeySuggestion: `${opts.reuse}_v2` },
+        `flag key "${key}" is tombstoned and must NEVER be reused (the Knight Capital class — $440M/45min, P27). Mint a FRESH key; the cost of a fresh key is zero, the cost of reuse is unbounded.`,
+        { tombstoned: key, freshKeySuggestion: freshKey(key, ledger) },
       );
     }
     // Not tombstoned but a live flag with the same key is also reuse.
-    if (ledger.flags.some((f) => f.key === opts.reuse)) {
+    if (ledger.flags.some((f) => f.key === key)) {
       run.finish("refused", "key in use");
-      refuse(opts.json, `flag key "${opts.reuse}" is already in use — pick a unique key.`, { inUse: opts.reuse });
+      refuse(opts.json, `flag key "${key}" is already in use — pick a unique key.`, { inUse: key });
     }
   }
 
