@@ -103,9 +103,10 @@ export function runCaptureEvent(name: string, opts: CaptureEventOptions): void {
   run.tool("pii.mask");
   const { masked, droppedKeys } = maskProps(rawProps, allowlist);
 
-  // The distinct_id is stored as given, so an email address must not get in. Masking or hashing it
-  // would merge or split people (O3/BTS-3), so refuse, and keep the address out of the reason.
-  if (opts.distinctId && /[^\s@]@[^\s@]+\.[^\s@]/.test(opts.distinctId)) {
+  // The distinct_id is stored as given, so an email address must not get in, nor one from a URL, where
+  // `@` is `%40`. Masking or hashing it would merge or split people (O3/BTS-3), so refuse, and keep
+  // the address out of the reason.
+  if (opts.distinctId && /[^\s@](@|%40)[^\s@]+\.[^\s@]/.test(opts.distinctId)) {
     run.tool("refuse.email-distinct-id", false);
     run.finish("refused", "email address as distinct_id");
     refuse(

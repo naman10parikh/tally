@@ -9,8 +9,11 @@
  * No `any`, named exports only.
  */
 
-/** Property-key patterns that are PII unless explicitly allow-listed (P8). */
-export const PII_KEY_PATTERN = /(email|phone|ssn|social[_\s-]?security|card|cc[_\s-]?number|password|passwd|secret|token|api[_\s-]?key|dob|date[_\s-]?of[_\s-]?birth|first[_\s-]?name|last[_\s-]?name|full[_\s-]?name|address|zip|postcode)/i;
+/**
+ * Property-key patterns that are PII unless explicitly allow-listed (P8). Any run of characters that
+ * are not letters or digits may part two words: `first_name`, `First - Name` and `first.name` are one key.
+ */
+export const PII_KEY_PATTERN = /(email|(?<![a-z])e[\W_]+mail|phone|ssn|social[\W_]*security|card|cc[\W_]*number|password|passwd|secret|token|api[\W_]*key|dob|date[\W_]*of[\W_]*birth|first[\W_]*name|last[\W_]*name|full[\W_]*name|address|zip|post[\W_]*code)/i;
 
 /** Result of masking a props bag. */
 export interface MaskResult {
@@ -68,7 +71,7 @@ function maskValue(
 }
 
 /**
- * Strip query string + fragment from a URL-shaped value (the `$current_url`
+ * Strip query string + fragment + login from a URL-shaped value (the `$current_url`
  * `before_send` scrub — `?email=a@b.com&token=…` is gone). Non-URL strings pass
  * through unchanged.
  */
@@ -76,16 +79,18 @@ export function scrubUrl(value: string): string {
   // Any scheme counts: an app deep link (`myapp://reset?token=…`) carries PII the same way.
   if (!/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
     // So does an address with no scheme: a path (`/signup?email=…`), or any other one with a
-    // `name=` after its `?` or `#`. Plain text such as "is this ok?" is kept.
-    return /^\s*(\/|[\w./:@%~+-]*[?#]\S*=)/.test(value) ? value.split(/[?#]/, 1)[0] : value;
+    // `name=` after its `?` or `#`. Plain text such as "is this ok?" is kept, and so is text
+    // that holds a character no address has, such as the quotes of JSON.
+    return /^\s*(\/|[^\s?#"<>\\^`{}]*[?#]\S*=)/.test(value) ? value.split(/[?#]/, 1)[0] : value;
   }
   try {
     const u = new URL(value);
     // `u.origin` is the text "null" for an app scheme, so build it from the parts.
     return `${u.protocol}//${u.host}${u.pathname}`;
   } catch {
-    // Malformed URL with a query or a fragment: cut at the first `?` or `#` defensively.
-    return value.split(/[?#]/, 1)[0];
+    // The parser rejects this one, such as `mongodb://ann:pw@db1:27017,db2:27017/app`. Cut it at the
+    // first `?` or `#`, then drop the login up to the last `@`: a password can hold a raw `/`.
+    return value.split(/[?#]/, 1)[0].replace(/^([^/]*\/\/).*@/, "$1");
   }
 }
 

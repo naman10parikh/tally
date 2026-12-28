@@ -26,7 +26,7 @@ function check(spec: Record<string, unknown>): { code: number; out: string } {
   return { code, out };
 }
 
-describe("check-experiment intended weights", () => {
+describe("check-experiment intended weights, observed counts and p-values", () => {
   it.each([
     { observed: [5000, 5000, 40], intended: [1, 1, 0] },
     { observed: [9000, 1000], intended: [0, 0] },
@@ -34,6 +34,22 @@ describe("check-experiment intended weights", () => {
     const r = check({ method: "bayesian", declaringWinner: true, ...split });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/intended weight must be above 0/);
+  });
+
+  it.each([
+    [[0.52, 0.48], /whole user counts, not shares/],
+    [[-40, 39], /cannot be below 0/],
+  ])("does not pass SRM for observed %j", (observed, reason) => {
+    const r = check({ method: "bayesian", declaringWinner: true, observed });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(reason);
+  });
+
+  it.each([4, -1])("rejects %d as a p-value (4 is a percentage)", (pValue) => {
+    const segments = [{ segment: "new", pValue }, { segment: "old", pValue: 0.6 }];
+    const r = check({ method: "bayesian", observed: [900, 900], segments });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/pValue must be from 0 to 1/);
   });
 
   it("still accepts an uneven split that matches its weights", () => {

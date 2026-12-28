@@ -164,14 +164,14 @@ function parseLiteral(raw: string): unknown {
   return raw.slice(1, -1); // strip quotes
 }
 
-/** Every property key an identity call names, shorthand keys included. */
+/** Every property key an identity call names, shorthand keys and quoted ones such as `'$email'` included. */
 function targetedKeys(line: string): string[] {
   const keys = new Set<string>();
   const first = line.match(SET_KEY)?.[1];
   if (first) keys.add(first);
   const open = line.indexOf("{", line.search(/\$set|\bidentify\s*\(/));
   if (open >= 0) {
-    for (const m of line.slice(open).matchAll(/[{,](?:\s|\/\/[^\n]*\n)*['"]?([A-Za-z0-9_]+)['"]?\s*(?=[:,}])/g)) keys.add(m[1]);
+    for (const m of line.slice(open).matchAll(/[{,](?:\s|\/\/[^\n]*\n)*(?!['"]?\$set)(?:['"]([^'"\n]+)['"]|([\w$]+))\s*(?=[:,}])/g)) keys.add(m[1] ?? m[2]);
   }
   return [...keys];
 }

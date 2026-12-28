@@ -23,7 +23,7 @@ import {
   type EvalPath,
 } from "../flags/openfeature-adapter.js";
 import { parsePropsArg, refuse, emit, fail } from "./output.js";
-import { loadLedger } from "./flag-sweep.js";
+import { freshKey, loadLedger } from "./flag-sweep.js";
 import { startRun } from "../observability/run-logger.js";
 
 /** Options for `tally wire-flag`. */
@@ -95,13 +95,15 @@ export async function runWireFlag(key: string, opts: WireFlagOptions): Promise<v
     run.finish("error", "unreadable flag ledger");
     return fail(opts.json, `"${path}" is not a valid flag ledger, so the key could not be checked and no flag was created. Fix it and run again.`);
   });
+  const outPath = resolve(opts.out ?? join(process.cwd(), "flags", "flags.json"));
   if (ledger.tombstones.includes(key)) {
+    const inUse = Object.keys(loadFlagdSource(outPath)?.flags ?? {});
     run.tool("refuse.key-reuse", false);
     run.finish("refused", "flag key reuse");
     refuse(
       opts.json,
       `flag key "${key}" is tombstoned and must NEVER be reused (P27). Mint a fresh key.`,
-      { key, tombstoned: key, freshKeySuggestion: `${key}_v2` },
+      { key, tombstoned: key, freshKeySuggestion: freshKey(key, ledger, inUse) },
     );
   }
 
@@ -149,7 +151,6 @@ export async function runWireFlag(key: string, opts: WireFlagOptions): Promise<v
 
   // Write the flagd file-backed flag (the $0, no-SaaS-key path). An existing flag is never
   // overwritten: the same definition is a no-op, a different one is refused.
-  const outPath = resolve(opts.out ?? join(process.cwd(), "flags", "flags.json"));
   run.tool("flagd.write");
   const source = loadFlagdSource(outPath);
   if (!source) {

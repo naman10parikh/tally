@@ -38,6 +38,12 @@ describe("wire-flag walls", () => {
     expect(existsSync(flagFile)).toBe(false);
   });
 
+  it("suggests a key that is neither retired nor in the flag file", () => {
+    writeFileSync(join(dir, "tally-flags.json"), JSON.stringify({ tombstones: ["power_peg", "power_peg_v2"] }));
+    expect(wire("power_peg_v3").code).toBe(0);
+    expect(wire("power_peg").json.freshKeySuggestion).toBe("power_peg_v4");
+  });
+
   it("refuses to overwrite a flag that has a different definition", () => {
     expect(wire("new_checkout", "--target", "user_1", "--db-eval").code).toBe(0);
     const before = readFileSync(flagFile, "utf8");

@@ -115,8 +115,8 @@ describe("identify — BTS-3/O3 two-call $set_once routing", () => {
 });
 
 describe("eval-path classifier — BTS-12/P1 (refuse bare local-eval)", () => {
-  it("flags a bare-local-eval person-property target", () => {
-    expect(classifyEvalPath({ target: "distinct_id" })).toBe("bare-local-eval");
+  it.each(["distinct_id", "distinctId", "distinct-id"])("flags the bare-local-eval person-property target %s", (target) => {
+    expect(classifyEvalPath({ target })).toBe("bare-local-eval");
   });
   it("accepts DB-eval", () => {
     expect(classifyEvalPath({ target: "distinct_id", dbEval: true })).toBe("db");

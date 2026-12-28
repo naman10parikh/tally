@@ -30,6 +30,17 @@ describe("discoverIdentity property keys", () => {
     ]);
   });
 
+  it("reports quoted keys and keys that start with $, but not $set itself", () => {
+    expect(scan("analytics.identify({ '$email': user.email, \"first-name\": user.first, $phone: user.phone });")).toEqual([
+      ["identify", "$email"],
+      ["identify", "first-name"],
+      ["identify", "$phone"],
+    ]);
+    const nested = scan('posthog.identify(id, { $set: { "e-mail": user.email } });').map(([, prop]) => prop);
+    expect(nested).toContain("e-mail");
+    expect(nested).not.toContain("$set");
+  });
+
   it("still reports a call with no readable property once", () => {
     expect(scan("posthog.identify(user.id);")).toEqual([["identify", undefined]]);
   });
