@@ -97,6 +97,13 @@ describe("tally MCP server", () => {
     expect(Array.isArray(sc.events)).toBe(true);
   });
 
+  it("refuses an argument that the tool does not read", async () => {
+    const args = { spec: JSON.stringify({ observed: [500, 500] }), declaringWinner: true };
+    const out = await client.callTool({ name: "check_experiment", arguments: args }).catch((e: unknown) => ({ isError: true, content: String(e) }));
+    expect(out.isError).toBe(true);
+    expect(JSON.stringify(out.content)).toContain("declaringWinner");
+  });
+
   it("enforcer signal survives the MCP hop — a peeked winner is refused", async () => {
     // The differentiator (O6/BTS-4): a fixed-horizon test, declaring a winner
     // before the pre-registered N. The CLI refuses (exit 3, {refused:true}); the

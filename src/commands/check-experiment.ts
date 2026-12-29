@@ -68,13 +68,31 @@ const ExperimentSchema = ExperimentFields.refine((s) => !s.observed || !s.intend
 
 const bare = (name: string): string => name.toLowerCase().replace(/[^a-z]/g, "");
 
-/** The fields of a spec that this command does not read. `meant` is the field that the name most likely stands for. */
+/** Names that say "the planned split". */
+const SPLIT = /split|alloc|weight|traffic|(?:^|[^a-z])ratios?(?:[^a-z]|$)|[a-z]Ratios?(?![a-z])/i;
+
+/**
+ * The fields of a spec that this command does not read, those inside `preRegistration` included. `meant` is the field
+ * that the name or the value most likely stands for: a number per variant is a split, and a yes is a decision.
+ */
 function unreadFields(raw: unknown): { name: string; meant?: string }[] {
   const known = Object.keys(ExperimentFields.shape);
-  return Object.keys(raw as object).filter((name) => !known.includes(name)).map((name) => ({
-    name,
-    meant: /winner/i.test(name) ? "declaringWinner" : known.find((k) => k !== "id" && bare(name).includes(bare(k))),
-  }));
+  const spec = raw as Record<string, unknown>;
+  const variants = Array.isArray(spec["observed"]) ? spec["observed"].length : 2;
+  const contract = (spec["preRegistration"] ?? {}) as Record<string, unknown>;
+  const fields: [string, unknown][] = [
+    ...Object.entries(spec).filter(([name]) => !known.includes(name)),
+    ...Object.entries(contract)
+      .filter(([name]) => !["hypothesis", "metric", "segments"].includes(name))
+      .map(([name, value]): [string, unknown] => [`preRegistration.${name}`, value]),
+  ];
+  return fields.map(([name, value]) => {
+    const last = name.replace("preRegistration.", "");
+    const numbers = value !== null && typeof value === "object" ? Object.values(value) : [];
+    const isSplit = SPLIT.test(last) || (numbers.length === variants && numbers.every((n) => typeof n === "number"));
+    const meant = /winn?er|declar/i.test(last) ? "declaringWinner" : known.find((k) => k !== "id" && bare(last).includes(bare(k)));
+    return { name, meant: meant ?? (isSplit ? "intended" : value === true ? 'declaringWinner" or "cupedEnabled' : undefined) };
+  });
 }
 
 export type ExperimentSpec = z.infer<typeof ExperimentSchema>;

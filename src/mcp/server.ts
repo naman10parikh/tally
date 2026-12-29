@@ -23,6 +23,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 import { TOOLS } from "./tools/index.js";
 import { runTallyCli } from "./run-cli.js";
 
@@ -46,7 +47,7 @@ export function buildTallyMcpServer(): McpServer {
   for (const tool of TOOLS) {
     server.registerTool(
       tool.name,
-      { description: tool.description, inputSchema: tool.inputSchema },
+      { description: tool.description, inputSchema: z.strictObject(tool.inputSchema) }, // an argument no tool reads is refused, not dropped
       (args: Record<string, unknown>): CallToolResult => {
         const argv = tool.toArgv(args ?? {});
         const res = runTallyCli(argv);

@@ -55,20 +55,37 @@ function daysSince(iso: string | undefined): number | null {
 }
 
 /**
- * Load the flag ledger, or an empty one. It can be in two files, and a key retired in either is retired.
- * `onBroken` runs for a file that is not a valid ledger.
+ * The fields of a ledger that are not read and may hold retired keys: any list, or a name that says so. Dropped without
+ * a word, `"retired": ["power_peg"]` would let the retired key pass as fresh (P27).
  */
-export function loadLedger(dir: string, onBroken?: (path: string) => never): Ledger {
+function unreadKeys(raw: object): string[] {
+  return Object.entries(raw)
+    .filter(([name, value]) => !(name in LedgerSchema.shape) && ((value !== null && typeof value === "object") || /tomb|retire|remove|delete|dead|deprecat|archive|sunset/i.test(name)))
+    .map(([name]) => name);
+}
+
+/**
+ * Load the flag ledger, or an empty one. It can be in two files, and a key retired in either is retired.
+ * `onBroken` runs for a file that is not a valid ledger, with what is wrong when that is known.
+ */
+export function loadLedger(dir: string, onBroken?: (path: string, why: string) => never): Ledger {
   const ledger: Ledger = { flags: [], tombstones: [] };
   for (const name of ["tally-flags.json", join(".tally-plan", "flags.json")]) {
     const p = resolve(dir, name);
     if (existsSync(p)) {
+      let why = "";
       try {
-        const found = LedgerSchema.parse(JSON.parse(readFileSync(p, "utf8")));
+        const raw: unknown = JSON.parse(readFileSync(p, "utf8"));
+        const found = LedgerSchema.parse(raw);
+        const unread = unreadKeys(raw as object);
+        if (unread.length > 0) {
+          why = ` (${unread.map((name) => `"${name}"`).join(", ")}: not a field; retired keys go in "tombstones", flags in "flags")`;
+          throw new Error(why);
+        }
         ledger.flags.push(...found.flags.filter((f) => !ledger.flags.some((known) => known.key === f.key)));
         ledger.tombstones.push(...found.tombstones);
       } catch {
-        onBroken?.(p);
+        onBroken?.(p, why);
         // fall through
       }
     }
@@ -94,9 +111,9 @@ export function runFlagSweep(opts: FlagSweepOptions): void {
     fail(opts.json, `directory not found: ${dir}, so no key could be checked`);
   }
   // A broken ledger hides its tombstones, so stop instead of sweeping an empty one (P27).
-  const ledger = loadLedger(dir, (path) => {
+  const ledger = loadLedger(dir, (path, why) => {
     run.finish("error", "unreadable flag ledger");
-    return fail(opts.json, `"${path}" is not a valid flag ledger, so no key could be checked. Fix it and run again.`);
+    return fail(opts.json, `"${path}" is not a valid flag ledger${why}, so no key could be checked. Fix it and run again.`);
   });
 
   // The reuse refusal (P27/BTS-6) — fail closed on a recycled key.
