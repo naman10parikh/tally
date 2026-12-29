@@ -28,6 +28,15 @@ describe("flag-sweep with a broken ledger", () => {
     expect(() => runFlagSweep({ dir, reuse: "power_peg", json: true })).toThrow("exit 1");
   });
 
+  it("fails when the retired keys stand under a name that it does not read", () => {
+    for (const other of [{ retired: ["power_peg"] }, { tombstone: "power_peg" }, { tombStones: { power_peg: true } }]) {
+      writeFileSync(join(dir, "tally-flags.json"), JSON.stringify({ flags: [], ...other }));
+      expect(() => runFlagSweep({ dir, reuse: "power_peg", json: true }), JSON.stringify(other)).toThrow("exit 1");
+    }
+    writeFileSync(join(dir, "tally-flags.json"), JSON.stringify({ version: 2, note: "ours", flags: [], tombstones: [] }));
+    expect(() => runFlagSweep({ dir, reuse: "new_nav", json: true })).not.toThrow("exit 1");
+  });
+
   it("still refuses a tombstoned key in a valid ledger", () => {
     writeFileSync(join(dir, "tally-flags.json"), JSON.stringify({ flags: [], tombstones: ["power_peg"] }));
     expect(() => runFlagSweep({ dir, reuse: "power_peg", json: true })).toThrow("exit 3");

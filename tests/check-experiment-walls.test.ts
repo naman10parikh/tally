@@ -39,6 +39,22 @@ describe("check-experiment walls", () => {
     expect((r.json.warnings as string[]).join(" ")).toMatch(/do not declare a winner/);
   });
 
+  it("stops at a planned split or a decision that it would not read, and names the right field", () => {
+    const observed = [9000, 1000];
+    for (const [spec, field] of [
+      [{ observed, preRegistration: { ...preRegistration, split: [50, 50] } }, "intended"],
+      [{ observed, preRegistration: { ...preRegistration, expected_split: { a: 0.5, b: 0.5 } } }, "intended"],
+      [{ observed, planned: [50, 50] }, "intended"],
+      [{ observed: [500, 500], preRegistration: { ...preRegistration, declare_winner: true } }, "declaringWinner"],
+    ] as const) {
+      const r = check(spec);
+      expect(r.code, JSON.stringify(spec)).toBe(1);
+      expect(JSON.stringify(r.json), JSON.stringify(spec)).toContain(field);
+    }
+    const noted = check({ observed: [500, 500], preRegistration: { ...preRegistration, owner: "Ana", duration: "2 weeks" } });
+    expect(noted.code).toBe(0);
+  });
+
   it("is valid once the pre-registered N is reached", () => {
     const r = check({ observed: [20000, 20000], currentN: 40000, preRegisteredN: 40000 });
     expect(r.code).toBe(0);
