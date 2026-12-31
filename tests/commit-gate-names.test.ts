@@ -1,4 +1,4 @@
-/** tally: the commit gate knows the same names as the mask and as identify() (src/capture, src/identity). */
+/** tally: the commit gate knows the names that the mask and identify() know (src/capture, src/identity). */
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -18,7 +18,8 @@ function gate(line: string): string {
 }
 
 describe("the commit gate", () => {
-  it.each(["'e-mail'", "firstName", "last_name", "'full name'", "apiKey", "dateOfBirth", "token", "address", "zip", "postCode"])(
+  it.each(["'e-mail'", "firstName", "last_name", "'full name'", "apiKey", "dateOfBirth", "token", "address", "zip", "postCode",
+    "phoneNumber", "phone_number", "cardNumber", "'card no'", "zipCode", "emailAddress", "addressLine1", "address_line_2", "socialSecurityNumber"])(
     "stops the personal-data key %s",
     (key) => expect(gate(`posthog.capture("signed_up", { ${key}: value });`)).toBe("deny"),
   );
@@ -26,7 +27,8 @@ describe("the commit gate", () => {
     "stops $set on the first-touch key %s",
     (key) => expect(gate(`client.identify(id, { $set: { ${key}: value } });`)).toBe("deny"),
   );
-  it.each(['posthog.capture("signed_up", { plan: "pro", seats: 3 });', "const token = await login();", "identify(id, { $set: { plan } });"])(
+  it.each(['posthog.capture("signed_up", { plan: "pro", seats: 3 });', "const token = await login();", "identify(id, { $set: { plan } });",
+    'posthog.capture("reply", { total_tokens: 12, tokenCount: 12, phone_verified: true, cardinality: 3 });'])(
     "lets %s through",
     (line) => expect(gate(line)).toBe(""),
   );

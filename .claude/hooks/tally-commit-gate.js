@@ -13,8 +13,9 @@
  * anti-patterns from PLAN/HARNESS-OVERRIDES §5: case-variant event names,
  * `$set`-on-acquisition, reused flag keys, no-expiry/owner temp flags,
  * `maskAllInputs:false`, un-allowlisted PII keys, and `gen_ai.usage` → PostHog.
- * The regexes are kept in lockstep with the CLI source of truth:
- *   - acquisition keys  ← src/identity/identify.ts  ACQUISITION_KEY (narrower here, see the rule)
+ * The regexes follow the CLI source of truth. The first two are narrower, because
+ * the gate refuses a write where the CLI only masks a value (see each rule):
+ *   - acquisition keys  ← src/identity/identify.ts  ACQUISITION_KEY
  *   - PII keys          ← src/capture/pii-mask.ts    PII_KEY_PATTERN
  *   - snake_case rule   ← src/registry/registry.ts   SNAKE_CASE
  *
@@ -90,11 +91,12 @@ const RULES = [
   {
     id: "pii-key-no-allowlist",
     // A PII property key passed into capture/identify without an explicit allowlist → J3/P8.
-    // Mirrors src/capture/pii-mask.ts PII_KEY_PATTERN. Fires on a capture/identify/$set
+    // Narrower than PII_KEY_PATTERN in src/capture/pii-mask.ts: the key must end in the word, or in the word and a part such
+    // as number or code, so that `total_tokens` and `phone_verified` pass. Fires on a capture/identify/$set
     // call-site carrying a raw PII key, when no allowlist marker is on the line.
     test: (line) =>
       /(capture|identify|\$set|\$set_once)\s*(?:\(|:)/.test(line) &&
-      /["']?(e[-_. ]?mail|phone|ssn|social[-_. ]?security|card|cc[-_. ]?number|password|passwd|secret|token|api[-_. ]?key|dob|date[-_. ]?of[-_. ]?birth|(?:first|last|full)[-_. ]?name|address|zip|post[-_. ]?code)["']?\s*:/i.test(
+      /["']?((?:e[-_. ]?mail|phone|card|address|zip)(?:[-_. ]?(?:address|number|no|code|line|\d))*|ssn|social[-_. ]?security(?:[-_. ]?number)?|cc[-_. ]?number|password|passwd|secret|token|api[-_. ]?key|dob|date[-_. ]?of[-_. ]?birth|(?:first|last|full)[-_. ]?name|post[-_. ]?code)["']?\s*:/i.test(
         line,
       ) &&
       !/(allowlist|allow_list|allowList|pii-ok|pii_ok|@pii-allow)/i.test(line),
