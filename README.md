@@ -94,7 +94,7 @@ Codex, Cursor, OpenCode, GitHub Copilot and other agents read [AGENTS.md](AGENTS
 
 ## Quick start
 
-You need Node.js 22 or later and pnpm.
+You need Node.js 22.19 or later and pnpm.
 
 ```bash
 git clone https://github.com/naman10parikh/tally && cd tally

@@ -76,7 +76,7 @@ with `pnpm install && pnpm build && node bin/tally.js --help`.
 
 ## Changing tally itself
 
-Needs Node.js 22 or later and pnpm. Run `pnpm build` before every test run: `bin/tally.js` uses `dist/`
+Needs Node.js 22.19 or later and pnpm. Run `pnpm build` before every test run: `bin/tally.js` uses `dist/`
 when it exists, so the evals and the MCP test check your old code until you rebuild. Then run `pnpm test`,
 which covers `tests/` and `eval/`. Run one eval level with `node bin/tally.js eval --level 1` (or 2, 3).
 Run `pnpm test:e2e` when you change the cockpit in `web/`.
