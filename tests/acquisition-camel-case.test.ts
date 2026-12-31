@@ -18,6 +18,12 @@ describe("camelCase acquisition props", () => {
     expect(Object.keys(p.$set)).toEqual(["plan"]);
   });
 
+  it("keeps a first name in $set, so that a person can correct it", () => {
+    const p = buildIdentify("u1", { first_name: "Ann", firstName: "Ann", first_touch: "ads", firstSeen: 1 });
+    expect(Object.keys(p.$set)).toEqual(["first_name", "firstName"]);
+    expect(Object.keys(p.$set_once)).toEqual(["first_touch", "firstSeen"]);
+  });
+
   it("buildRegistry marks them set_once", () => {
     const reg = buildRegistry([{ name: "signup", file: "a.ts", line: 1, props: { utmSource: "ads", plan: "pro" } }]);
     expect(reg.events[0].props).toEqual([
