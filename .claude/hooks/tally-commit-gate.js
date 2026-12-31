@@ -14,7 +14,7 @@
  * `$set`-on-acquisition, reused flag keys, no-expiry/owner temp flags,
  * `maskAllInputs:false`, un-allowlisted PII keys, and `gen_ai.usage` → PostHog.
  * The regexes are kept in lockstep with the CLI source of truth:
- *   - acquisition keys  ← src/identity/identify.ts  ACQUISITION_KEY
+ *   - acquisition keys  ← src/identity/identify.ts  ACQUISITION_KEY (narrower here, see the rule)
  *   - PII keys          ← src/capture/pii-mask.ts    PII_KEY_PATTERN
  *   - snake_case rule   ← src/registry/registry.ts   SNAKE_CASE
  *
@@ -51,7 +51,8 @@ const RULES = [
   {
     id: "set-on-acquisition",
     // `$set(` (NOT `$set_once(`) carrying an acquisition/first-touch key → BTS-3/O3/P23.
-    // Acquisition keys mirror src/identity/identify.ts ACQUISITION_KEY.
+    // Narrower than ACQUISITION_KEY in src/identity/identify.ts, because this reads a whole line and not one key: of the
+    // keys that start with first_ or landing it knows only first_touch, first_seen and landing_page.
     test: (line) =>
       /\$set\s*(?:\(|:)/.test(line) &&
       !/\$set_once/.test(line) &&
