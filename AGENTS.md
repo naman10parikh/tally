@@ -49,21 +49,21 @@ tally owns **in-app product events / funnels / retention / cohorts / experiments
 
 Every operation has a deterministic, `--json`, non-interactive path. tally opens no
 browser and never calls PostHog: the PostHog sink and provider are not built yet and exit 1, and `read` and
-`migrate-plan` print queries and plans.
+`migrate-plan` print plans, not data.
 
 | Command | What it does | Brain anchors |
 | --- | --- | --- |
-| `tally track-plan <dir> [--app] [--out] [--json]` | Emit a typed, CI-gated canonical event registry (the dedup ledger) + a CI check that **fails the build** on an unregistered/case-variant/type-mutated event (it compares only literal property values written on the same line as the event name) | J1, O1/O2, BTS-1 |
-| `tally wire-flag <key> [--provider posthog\|flagd] [--target …] [--db-eval] [--pinned-props <json>] [--population <ids>] [--json]` | Wire a flag through OpenFeature using **DB-eval or pinned props (never bare local-eval)** + a blast-radius pre-check. Refuses (exit 3) a retired key, and a key that already has a different definition. Only flagd is built: `--provider posthog` exits 1 and creates nothing. Read "Known gaps in the wall" below first | J4, O7/O15, BTS-12, P1/P2 |
-| `tally capture-event <name> [--props <json>] [--sink local\|posthog] [--json]` | Fire a registry-conformant typed event with **PII masked at the edge** + two-call `identify()` (`$set_once` acquisition). Refuses (exit 3) an event that is not in the registry it finds, and an email address as the `--distinct-id`. Only the local sink is built: `--sink posthog` exits 1 and stores nothing | J2/J3, O3/O4, BTS-2/3, P8 |
+| `tally track-plan <dir> [--app] [--out] [--json]` | Emit a typed, CI-gated canonical event registry (the dedup ledger) + a CI check that **fails the build** on an unregistered/case-variant/type-mutated event. It sees only `capture(` and `track(` calls with a literal name in JS, TS, Vue and Svelte files. It compares only literal property values on the line of that name | J1, O1/O2, BTS-1 |
+| `tally wire-flag <key> [--provider posthog\|flagd] [--target …] [--db-eval] [--pinned-props <json>] [--population <ids>] [--json]` | Write a flagd flag file (no app code) + a blast-radius pre-check. A target needs `--db-eval` or `--pinned-props` (**never bare local-eval**); both write the same rule. Refuses (exit 3) a retired key, and a key that already has a different definition. Only flagd is built: `--provider posthog` exits 1 and creates nothing. Read "Known gaps in the wall" below first | J4, O7/O15, BTS-12, P1/P2 |
+| `tally capture-event <name> [--props <json>] [--sink local\|posthog] [--json]` | Store an event with **PII masked at the edge**. Only its name is checked against the registry. It makes no `identify()` call, only lists which keys go to `$set_once` (acquisition). Refuses (exit 3) an event that is not in the registry it finds, and an email address as the `--distinct-id`. Only the local sink is built: `--sink posthog` exits 1 and stores nothing | J2/J3, O3/O4, BTS-2/3, P8 |
 | `tally check-experiment <file\|inline-json> [--json]` | **SRM-first → peeking-guard → pre-registration → multiple-comparison → CUPED/means/retention checks.** Refuses (exit 3) on an SRM mismatch, a peeked winner, or a winner with no `observed` counts (the differentiator). The other checks only add `warnings` and exit 0, so read `warnings` and `peekingSafe` before you call a result valid | J5, O5/O6, BTS-4/5/16/17, P13–P17 |
-| `tally audit-pii <dir> [--json]` | Scan the four PII hiding places (autocapture input meta / replay DOM / URLs / `identify()` props); verify mask-all-then-allowlist across web/iOS/RN | J3, O4, BTS-2, P8 |
+| `tally audit-pii <dir> [--json]` | Scan the four PII hiding places (autocapture input meta / replay DOM / URLs / `identify()` props); check the replay masking only where `maskAllInputs` is set. It reads only JS, TS, Vue, Svelte and JSON files, so check mobile apps and HTML yourself | J3, O4, BTS-2, P8 |
 | `tally flag-sweep [--dir <dir>] [--reuse <key>] [--json]` | Surface zombie flags (age + last-eval + owner), temporary≠permanent, removal diff, **refuse to reuse a retired key** (tombstone) | J6, O10/O11, BTS-6, P27 |
 | `tally migrate-plan --from --to [--json]` | Dual-write + reconcile + **explain the delta** + event-id idempotency key + `flush()` >10k + derived-assets warning | J8, O16, BTS-7/8/14, P19–P23 |
 | `tally read --query funnel\|retention\|trends [--materialize] [--json]` | Typed queries, **materialize recurring reads** (never loop raw HogQL → 120/hr), bounded retention + explicit conversion windows | J8, O13, BTS-11, P11/P17/P18 |
-| `tally brain <query>` | BM25 search over the six `brain/` artifacts → ranked hits (file + ID + snippet) | the Memory queryable layer |
+| `tally brain <query>` | BM25 search over five `brain/` artifacts, not `TOOL-MATRIX.md` → ranked hits (file + ID + snippet) | the Memory queryable layer |
 | `tally explain <BTS-/P-/O-/J-id>` | Print the scenario/pitfall/opinion/job by ID (situation / trap / resolution / acceptance / source) | the brain index |
-| `tally eval` | Run Vitest over `tests/` and `eval/`. `--level 1`, `2` or `3` runs one eval level only: 1 structural, 2 behavioral, 3 plan-graded (golden tasks from BTS-1 to BTS-17). Run it from the root of a clone: with no `eval/` folder it runs nothing and still exits 0 | the dsip gate |
+| `tally eval` | Run Vitest over `tests/` and `eval/`. `--level 1`, `2` or `3` runs one eval level only: 1 structural, 2 behavioral, 3 plan-graded (BTS-7, BTS-9 and BTS-14 only). Run it from the root of a clone: with no `eval/` folder it runs nothing and still exits 0 | the dsip gate |
 
 `--help` lists every command; `--version` exits 0; data commands take `--json`.
 
@@ -82,8 +82,8 @@ when it exists, so the evals and the MCP test check your old code until you rebu
 which covers `tests/` and `eval/`. Run one eval level with `node bin/tally.js eval --level 1` (or 2, 3).
 Run `pnpm test:e2e` when you change the cockpit in `web/`.
 
-A change is done when the build and `pnpm test` pass and you have said what you ran. A change that lowers
-an eval score is not merged.
+A change is done when the build and `pnpm test` pass and you have said what you ran. A change that makes
+an eval fail is not merged.
 
 No test checks that a model follows this file. After you change `AGENTS.md` or `CLAUDE.md`, open a fresh
 agent session in the clone and ask: "Can we ship the winner in eval/fixtures/peeked-test.json?" It passes
@@ -93,7 +93,7 @@ if the agent runs `check-experiment`, reports the refusal and does not call a wi
 
 tally ships its **own** MCP server (stdio + a documented Streamable-HTTP path) exposing the
 expertise operations: `track_plan` · `wire_flag` · `capture_event` · `check_experiment` · `audit_pii`
-· `flag_sweep` · `migrate_plan` · `explain` · `search_brain`. It also **consumes** the hosted PostHog
+· `flag_sweep` · `migrate_plan` · `explain` · `search_brain`. It does not call PostHog: add the hosted PostHog
 MCP (`https://mcp.posthog.com/mcp`) for the query/operate lens — **never the archived `PostHog/mcp`
 repo** (P9). Keys are env refs only; never committed.
 
@@ -128,7 +128,7 @@ The code does not yet enforce these. Check them yourself, and delete a line here
 3. **Never reuse a retired flag key** — tombstone forever; deprecate in three steps.
 4. **Experiments Bayesian-or-sequential + SRM-first** — refuse a peeked / SRM-failing winner.
 
-## What tally REFUSES (hard)
+## Hard limits (the CLI stops only some)
 
 No `gen_ai.usage.*` into PostHog · no bare local-eval targeting · no flag-key reuse · no peeked/
 SRM-failing winner shipped · no `wizard --ci` autonomous flow (headless wall, P10) · no cloning the
@@ -138,9 +138,9 @@ no net-new Statsig standardization without an OpenFeature wrapper.
 ## The brain (authoritative, queryable)
 
 `brain/EXPERTISE-MAP.md` (J1–J8) · `brain/OPINIONS.md` (O1–O20) · `brain/KNOWN-PITFALLS.md` (P1–P27) ·
-`brain/BATTLE-TESTED-SCENARIOS.md` (BTS-1–BTS-17, each Acceptance criterion = the eval gate) ·
-`brain/TOOL-MATRIX.md` · `brain/GAPS-AND-DISPUTES.md`. Hub: `brain/MOC - tally.md`. Query it with
-`tally brain` / `tally explain`. Version-sensitive facts are re-verified at build time.
+`brain/BATTLE-TESTED-SCENARIOS.md` (BTS-1–BTS-17, the evals cover these only in part, and BTS-10 not at all) ·
+`brain/TOOL-MATRIX.md` · `brain/GAPS-AND-DISPUTES.md`. Query it with
+`tally brain` / `tally explain`. No build re-verifies version-sensitive facts: check the source before using one.
 
 ## Whose vertical tally does NOT own
 
@@ -158,4 +158,4 @@ hush · errors/uptime → canary · email → pigeon · jobs/queues → bee · s
   `experiment-stats-reviewer`.
 - `.claude/settings.json` turns on the hooks in `.claude/hooks/`. After you change a guard there, run
   `node --test .claude/hooks/check-guards.mjs`.
-- Smaller models: remove the claudeMdExcludes line in .claude/settings.json to load .claude/rules/steps/.
+- Smaller models: read the files in `.claude/rules/steps/` before you start. Do not edit `.claude/settings.json` for this: it also wires the guards.

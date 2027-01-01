@@ -42,7 +42,7 @@ Look up an ID with `node bin/tally.js explain <id>` before you cite it. Never ci
 
 `.claude/settings.json` runs the commit gate (`.claude/hooks/tally-commit-gate.js`) before every Write,
 Edit and MultiEdit, and the plugin ships the same gate in `hooks/hooks.json`. It blocks content that adds
-an analytics anti-pattern and lets everything else through.
+an analytics anti-pattern on one line of a code file. A call split over lines can pass, and `.vue`, `.svelte` and `.html` files always do: check those yourself.
 
 It also runs two guards that the plugin does not ship: `block-dangerous-commands.cjs` before every Bash
 command, and `protect-secrets.cjs` before a tool reads, searches or changes a file that can hold secrets.
