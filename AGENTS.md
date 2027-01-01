@@ -47,8 +47,9 @@ tally owns **in-app product events / funnels / retention / cohorts / experiments
 
 ## Tools — the CLI (`tally`)
 
-Every operation has a deterministic, `--json`, non-interactive path. Browser/computer-use is N/A —
-tally operates PostHog/flagd via MCP/CLI/REST, not a web browser.
+Every operation has a deterministic, `--json`, non-interactive path. tally opens no
+browser and never calls PostHog: the PostHog sink and provider are not built yet and exit 1, and `read` and
+`migrate-plan` print queries and plans.
 
 | Command | What it does | Brain anchors |
 | --- | --- | --- |
